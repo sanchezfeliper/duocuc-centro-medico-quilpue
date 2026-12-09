@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CBM Explorer — duocuc-centro-medico-quilpue-main</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%230a0e0d'/><circle cx='8' cy='8' r='4' fill='%2333ff99'/></svg>" />
+  <link rel="stylesheet" href="/ui.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo">
+          <span class="logo-mark">◈</span>
+          <div class="logo-text">
+            <h1>CBM Explorer</h1>
+            <small id="project-name">duocuc-centro-medico-quilpue-main</small>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-center">
+        <div class="stats" id="stats">
+          <span class="stat"><b id="stat-nodes">—</b> nodes</span>
+          <span class="stat"><b id="stat-edges">—</b> edges</span>
+          <span class="stat"><b id="stat-langs">—</b> lenguajes</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-search" class="btn btn-primary">Buscar</button>
+        <input id="global-search" type="text" placeholder="Buscar símbolos o archivos… (Cmd/Ctrl + K)" autocomplete="off" />
+        <div id="search-suggestions" class="search-suggestions"></div>
+      </div>
+    </header>
+
+    <div class="sidebar" id="tree-sidebar">
+      <div class="sidebar-head">
+        <h3>Árbol de código</h3>
+        <button id="btn-refresh-tree" class="link-btn">Actualizar</button>
+      </div>
+      <div id="tree" class="tree"><div class="tree-empty">Cargando árbol…</div></div>
+    </div>
+
+    <main class="content" id="view">
+      <!-- router -->
+    </main>
+
+    <footer class="statusbar" id="statusbar">
+      CBM Explorer · local · appliance sin API clave · crawl exclusivamente
+    </footer>
+  </div>
+
+  <script src="/ui.js"></script>
+</body>
+</html>

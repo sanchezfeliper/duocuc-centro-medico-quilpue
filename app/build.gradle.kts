@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,6 +7,24 @@ plugins {
     alias(libs.plugins.ksp)
     // Plugin de Room: fija la carpeta de esquemas versionados para exportSchema.
     alias(libs.plugins.androidx.room)
+}
+
+val cmqApiBaseUrl = providers.gradleProperty("cmqApiBaseUrl").orElse("").get()
+val escapedCmqApiBaseUrl = cmqApiBaseUrl
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+val parsedCmqApiBaseUrl = runCatching { URI(cmqApiBaseUrl) }.getOrNull()
+require(
+    cmqApiBaseUrl.isBlank() ||
+        (parsedCmqApiBaseUrl != null &&
+            parsedCmqApiBaseUrl.scheme.equals("https", ignoreCase = true) &&
+            !parsedCmqApiBaseUrl.host.isNullOrBlank() &&
+            parsedCmqApiBaseUrl.rawUserInfo == null &&
+            parsedCmqApiBaseUrl.rawQuery == null &&
+            parsedCmqApiBaseUrl.rawFragment == null &&
+            parsedCmqApiBaseUrl.rawPath.orEmpty().endsWith("/"))
+) {
+    "cmqApiBaseUrl must be blank or an HTTPS base URL ending in / without credentials or query parameters."
 }
 
 room {
@@ -27,6 +47,7 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "CMQ_API_BASE_URL", "\"$escapedCmqApiBaseUrl\"")
     }
 
     buildTypes {
@@ -42,6 +63,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -69,6 +91,9 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    // Retrofit transport is configured but remains disabled until the CMQ API contract exists.
+    implementation(libs.retrofit.core)
+    implementation(libs.retrofit.converter.gson)
     testImplementation(libs.junit)
     // Meta 8: pruebas de ViewModels con corrutinas (Dispatchers.Main simulado)
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")

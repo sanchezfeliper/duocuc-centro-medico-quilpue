@@ -83,7 +83,7 @@ class SolicitudCambioRepository(
             }
             if (solicitud.campo in setOf("CENTRO", "CONTRATO", "SITUACION_CONTRACTUAL")) {
                 val sincronizada = cuentas.sincronizarDatosLaborales(
-                    perfil = perfil,
+                    actor = perfil,
                     rut = solicitud.rutFuncionario,
                     centro = actualizado.centroSalud,
                     tipoContrato = actualizado.tipoContrato,

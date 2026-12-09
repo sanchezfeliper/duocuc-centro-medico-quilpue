@@ -2,6 +2,8 @@
 package cl.cmq.salud.data
 
 import cl.cmq.salud.data.local.DocumentoLocalDataSource
+import cl.cmq.salud.data.remote.DocumentoRemoteDataSource
+import cl.cmq.salud.data.remote.RemoteResult
 import cl.cmq.salud.data.room.dao.RegistroDao
 import cl.cmq.salud.data.room.entities.AuditoriaEntity
 import cl.cmq.salud.data.room.entities.NotificacionEntity
@@ -19,8 +21,17 @@ import cl.cmq.salud.domain.model.Funcionario
  */
 class DocumentRepository(
     private val local: DocumentoLocalDataSource,
-    private val registros: RegistroDao? = null
+    private val registros: RegistroDao? = null,
+    private val remote: DocumentoRemoteDataSource? = null
 ) {
+
+    /**
+     * Reads the server-scoped document list when a backend adapter is
+     * configured. Existing screens continue to read the local Room cache
+     * until the institutional API contract and authentication are available.
+     */
+    suspend fun listarDocumentosRemotosAutorizados(): RemoteResult<List<Documento>> =
+        remote?.listarDocumentosAutorizados() ?: RemoteResult.ContractUnavailable
 
     suspend fun registrarAuditoria(
         actorRut: String,
