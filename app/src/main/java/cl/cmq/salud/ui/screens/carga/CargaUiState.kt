@@ -18,6 +18,8 @@ data class CargaUiState(
     val tipoSeleccionado: String = "Contrato de trabajo",
     val nombreArchivo: String = "",
     val descripcion: String = "",
+    val fechaVencimiento: String = "",
+    val fechaVencimientoError: String? = null,
     val origen: OrigenDocumento = OrigenDocumento.DIGITAL,
     val requiereValidacionUrgente: Boolean = false,
     val declaraAutenticidad: Boolean = false,
@@ -34,6 +36,7 @@ data class CargaUiState(
     val fileUri: String? = null,
     val fileNombre: String? = null,
     val fileMimeType: String? = null,
+    val fileHash: String? = null,
     val isFilePickerOpen: Boolean = false,
 
     // Catálogo de tipos disponibles (RN-08)
@@ -44,6 +47,7 @@ data class CargaUiState(
         "Permiso administrativo",
         "Anexo de contrato"
     ),
+    val diasVigenciaPorTipo: Map<String, Int> = emptyMap(),
 
     // Estado visual del selector Dropdown
     val isDropdownExpanded: Boolean = false,
@@ -68,9 +72,10 @@ data class CargaUiState(
     val isSubmitting: Boolean = false,
 
     // Semana 10: modo edición. Si idDocumentoEnEdicion != null, el formulario
-    // actualiza un registro existente en vez de crear uno nuevo.
+    // crea una nueva versión pendiente y conserva el registro anterior.
     val idDocumentoEnEdicion: Int? = null,
     val isEditando: Boolean = false,
+    val esCorreccion: Boolean = false,
 
     // Retroalimentación / Respuesta
     val documentoCreado: Documento? = null,

@@ -8,7 +8,7 @@ import cl.cmq.salud.domain.session.SesionActual
  * Cuentas de demostración del MVP (supuesto S-01: autenticación simulada).
  *
  * La identidad real vendrá del backend institucional; mientras no exista,
- * la app reconoce dos cuentas ficticias (RN-03) que determinan el perfil con
+ * la app reconoce cuentas ficticias (RN-03) que determinan el perfil con
  * el que se entra. El RUT del funcionario coincide con el de la semilla
  * (SemillaDocumentos), para que al entrar como funcionario su expediente de
  * ejemplo ya exista en la base local.
@@ -18,13 +18,14 @@ import cl.cmq.salud.domain.session.SesionActual
  */
 object CatalogoCuentasDemo {
 
-    /** Cuenta de administración: puede validar y operar sobre cualquier expediente. */
+    /** Cuenta administrativa ficticia, asignada a CESFAM Quilpué. */
     val ADMIN = CuentaDemo(
         sesion = SesionActual(
             rut = "12.345.678-9",
             nombreCompleto = "Maria Gonzalez",
             perfil = Perfil.ADM,
-            correoInstitucional = "maria.gonzalez@cmq.cl"
+            correoInstitucional = "maria.gonzalez@cmq.cl",
+            centroAsignado = "CESFAM Quilpué"
         ),
         password = "admin123"
     )
@@ -40,7 +41,60 @@ object CatalogoCuentasDemo {
         password = "funcionario123"
     )
 
-    val cuentas: List<CuentaDemo> = listOf(ADMIN, FUNCIONARIO)
+    /** Cuenta ficticia de RR. HH., responsable de la revisión documental. */
+    val RECURSOS_HUMANOS = CuentaDemo(
+        sesion = SesionActual(
+            rut = "15.222.333-4",
+            nombreCompleto = "Camila Rojas",
+            perfil = Perfil.RRHH,
+            correoInstitucional = "camila.rojas@cmq.cl"
+        ),
+        password = "rrhh123"
+    )
+
+    /** Cuenta ficticia de Jefatura para explorar la bandeja de revisión. */
+    val JEFATURA = CuentaDemo(
+        sesion = SesionActual(
+            rut = "16.333.444-5",
+            nombreCompleto = "Pedro Silva",
+            perfil = Perfil.JEF,
+            correoInstitucional = "pedro.silva@cmq.cl",
+            centroAsignado = "CESFAM Quilpué"
+        ),
+        password = "jefatura123"
+    )
+
+    val ADMIN_SISTEMA = CuentaDemo(
+        sesion = SesionActual(
+            rut = "17.444.555-6",
+            nombreCompleto = "Sofia Torres",
+            perfil = Perfil.SYS,
+            correoInstitucional = "sofia.torres@cmq.cl"
+        ),
+        password = "sistema123"
+    )
+
+    val CIBERSEGURIDAD = CuentaDemo(
+        sesion = SesionActual(
+            rut = "19.555.666-7",
+            nombreCompleto = "Diego Fuentes",
+            perfil = Perfil.TIC,
+            correoInstitucional = "diego.fuentes@cmq.cl"
+        ),
+        password = "seguridad123"
+    )
+
+    val SUPERVISOR = CuentaDemo(
+        sesion = SesionActual(
+            rut = "20.666.777-8",
+            nombreCompleto = "Valentina Mora",
+            perfil = Perfil.SUP,
+            correoInstitucional = "valentina.mora@cmq.cl"
+        ),
+        password = "supervisor123"
+    )
+
+    val cuentas: List<CuentaDemo> = listOf(ADMIN, FUNCIONARIO, RECURSOS_HUMANOS, JEFATURA, ADMIN_SISTEMA, CIBERSEGURIDAD, SUPERVISOR)
 
     /**
      * Resuelve las credenciales contra el catálogo de demostración.

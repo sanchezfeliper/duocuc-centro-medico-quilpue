@@ -51,6 +51,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +81,9 @@ import cl.cmq.salud.ui.theme.Red
 import cl.cmq.salud.ui.theme.SoftSage
 import cl.cmq.salud.ui.theme.Spruce
 import cl.cmq.salud.ui.theme.SurfaceWhite
+import cl.cmq.salud.data.local.HuellaArchivo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 // Fondo semántico del banner de errores.
 private val BannerErrorBg = ErrorBg
@@ -95,6 +99,7 @@ fun CargaDocumentoScreen(
 ) {
     val state by vm.uiState.collectAsState()
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     // RF-07: selector de documentos del sistema para archivo digital real
     val filePicker = rememberLauncherForActivityResult(
@@ -129,7 +134,18 @@ fun CargaDocumentoScreen(
                 ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
                 ?: "archivo_${System.currentTimeMillis()}"
             val mimeType = ctx.contentResolver.getType(uri)
-            vm.onFileSelected(uri.toString(), nombre, mimeType)
+            scope.launch(Dispatchers.IO) {
+                val hash = runCatching {
+                    ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        HuellaArchivo.sha256Hex(input.readBytes())
+                    }
+                }.getOrNull()
+                if (hash == null) {
+                    vm.onFileSelectionFailed("No se pudo leer el archivo para verificar si ya existe en el expediente. Elige otro archivo o vuelve a intentarlo.")
+                    return@launch
+                }
+                vm.onFileSelected(uri.toString(), nombre, mimeType, hash)
+            }
         }
     )
 
@@ -171,7 +187,15 @@ fun CargaDocumentoScreen(
     Scaffold(
         containerColor = Background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = { AppTopBar(title = if (state.isEditando) "Editar documento" else "Cargar documento") },
+        topBar = {
+            AppTopBar(
+                title = when {
+                    state.esCorreccion -> "Enviar corrección"
+                    state.isEditando -> "Editar documento"
+                    else -> "Cargar documento"
+                }
+            )
+        },
         bottomBar = {
             MainBottomNavBar(
                 activeIndex = BottomNavItem.CARGA,
@@ -335,6 +359,22 @@ fun CargaDocumentoScreen(
                             fontSize = 12.sp
                         )
                     }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = state.fechaVencimiento,
+                onValueChange = vm::onFechaVencimientoChange,
+                label = { Text("Fecha de vencimiento (opcional)") },
+                placeholder = { Text("AAAA-MM-DD") },
+                singleLine = true,
+                isError = state.fechaVencimientoError != null,
+                supportingText = {
+                    state.fechaVencimientoError?.let { Text(it, color = Red, fontSize = 12.sp) }
+                        ?: Text("Se usa para marcar el documento como vencido.", color = Grey, fontSize = 12.sp)
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -675,6 +715,7 @@ fun CargaDocumentoScreen(
                 PrimaryButton(
                     text = when {
                         state.isSubmitting -> "Guardando..."
+                        state.esCorreccion -> "Enviar corrección"
                         state.isEditando -> "Guardar cambios"
                         else -> "Guardar y Registrar Documento"
                     },
@@ -734,7 +775,11 @@ fun CargaDocumentoScreen(
             onDismissRequest = { vm.dismissSuccessDialog() },
             title = {
                 Text(
-                    if (state.isEditando) "¡Documento Actualizado!" else "¡Documento Registrado!",
+                    when {
+                        state.esCorreccion -> "¡Corrección enviada!"
+                        state.isEditando -> "¡Documento Actualizado!"
+                        else -> "¡Documento Registrado!"
+                    },
                     fontWeight = FontWeight.Bold,
                     color = Navy
                 )
@@ -742,17 +787,18 @@ fun CargaDocumentoScreen(
             text = {
                 Column {
                     Text(
-                        if (state.isEditando) {
-                            "Los cambios se guardaron correctamente en el almacenamiento local."
-                        } else {
-                            "El documento se ha procesado y guardado correctamente."
+                        when {
+                            state.esCorreccion -> "La corrección se guardó como una nueva versión pendiente de revisión."
+                            state.isEditando -> "Los cambios se guardaron correctamente en el almacenamiento local."
+                            else -> "El documento se ha procesado y guardado correctamente."
                         },
                         fontSize = 12.sp
                     )
                     Spacer(Modifier.height(8.dp))
                     Text("• Folio: #${doc.idDocumento}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text("• Archivo: ${doc.nombreArchivo}", fontSize = 12.sp)
-                    Text("• Tipo: ${doc.tipo}", fontSize = 12.sp)
+                    Text("• Categoría: ${doc.categoriaDocumento ?: "Sin categoría"}", fontSize = 12.sp)
+                    Text("• Formato: ${doc.tipo}", fontSize = 12.sp)
                     Text("• Estado: ${doc.estado.etiqueta}", fontSize = 12.sp, color = Blue)
                     Text("• Fecha: ${doc.fechaCarga}", fontSize = 12.sp)
                 }
@@ -770,7 +816,7 @@ fun CargaDocumentoScreen(
             dismissButton = {
                 if (state.isEditando) {
                     TextButton(onClick = { vm.dismissSuccessDialog() }) {
-                        Text("Seguir editando", color = Grey)
+                        Text(if (state.esCorreccion) "Seguir corrigiendo" else "Seguir editando", color = Grey)
                     }
                 } else {
                     TextButton(onClick = { vm.cargarOtro() }) {

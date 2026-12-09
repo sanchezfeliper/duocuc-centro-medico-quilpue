@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cl.cmq.salud.data.DocumentRepository
 import cl.cmq.salud.di.AppContainer
+import cl.cmq.salud.domain.model.Perfil
 import cl.cmq.salud.domain.model.Documento
 import cl.cmq.salud.domain.permissions.PermisosPorPerfil
 import cl.cmq.salud.domain.session.SesionActual
@@ -39,7 +40,7 @@ class DetalleViewModel(
     }
 
     fun cargarDetalle() {
-        _uiState.update { it.copy(isLoading = true, error = null, accesoRegistrado = false) }
+        _uiState.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
             val documento = repo.buscarPorId(idDocumento)
             if (documento == null) {
@@ -49,17 +50,62 @@ class DetalleViewModel(
                         error = "No se encontró el documento #$idDocumento. Puede haber sido eliminado o el vínculo es inválido."
                     )
                 }
+            } else if (!puedeVer(documento)) {
+                sesion?.let {
+                    repo.registrarAuditoria(
+                        actorRut = it.rut,
+                        accion = "ACCESO_DENEGADO",
+                        recurso = "DOCUMENTO",
+                        idDocumento = idDocumento,
+                        detalle = "Intento de acceso fuera del alcance del perfil"
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = "Tu perfil no tiene acceso a este expediente o documento."
+                    )
+                }
             } else {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         documento = documento,
-                        puedeEditar = puedeEditar(documento),
+                        puedeVer = true,
+                        puedeEditar = (sesion?.perfil == Perfil.ADM || sesion?.perfil == Perfil.RRHH) &&
+                            puedeEditar(documento),
+                        puedeEnviarCorreccion = sesion?.perfil == Perfil.FUN && puedeEditar(documento),
                         puedeEliminar = puedeEliminar(documento)
+                    )
+                }
+                sesion?.let { actual ->
+                    val excepcional = actual.perfil in setOf(Perfil.TIC, Perfil.SUP)
+                    repo.registrarAuditoria(
+                        actorRut = actual.rut,
+                        accion = if (excepcional) "ACCESO_EXCEPCIONAL_DOCUMENTO" else "CONSULTA_DOCUMENTO",
+                        recurso = "DOCUMENTO",
+                        idDocumento = idDocumento,
+                        detalle = if (excepcional) "Consulta autorizada temporalmente" else "Visualización del documento"
                     )
                 }
             }
         }
+    }
+
+    private suspend fun puedeVer(documento: Documento): Boolean {
+        val actual = sesion ?: return false
+        val centroDocumento = repo.buscarFuncionario(documento.rutFuncionario)?.centroSalud
+        val accesoExcepcional = actual.perfil in setOf(Perfil.TIC, Perfil.SUP) &&
+            AppContainer.seguridadRepository.tieneAcceso(actual.rut, documento.idDocumento)
+        return PermisosPorPerfil.puedeVerDocumento(
+            perfil = actual.perfil,
+            rutDocumento = documento.rutFuncionario,
+            rutSesion = actual.rut,
+            centroDocumento = centroDocumento,
+            centroSesion = actual.centroAsignado,
+            categoria = "${documento.categoriaDocumento.orEmpty()} ${documento.nombreArchivo}",
+            accesoExcepcionalAutorizado = accesoExcepcional
+        )
     }
 
     /** ¿El perfil activo puede modificar este documento, segun su estado y dueno? (RF-07) */
@@ -81,11 +127,6 @@ class DetalleViewModel(
             rutDocumento = documento.rutFuncionario,
             rutSesion = s.rut
         )
-    }
-
-    /** RF-14: el acceso (descarga/visualizacion) queda registrado (simulado; bitacora real en P08). */
-    fun registrarAccesoDescarga() {
-        _uiState.update { it.copy(accesoRegistrado = true) }
     }
 
     // ------------------------------------------------------------------
@@ -138,7 +179,7 @@ class DetalleViewModel(
                 }
                 return@launch
             }
-            val borrado = repo.eliminarDocumento(idDocumento)
+            val borrado = repo.eliminarDocumento(idDocumento, actorRut = sesion?.rut ?: "Sistema")
             if (borrado) {
                 _uiState.update { it.copy(documentoEliminado = true) }
             } else {

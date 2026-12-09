@@ -53,6 +53,10 @@ class ConsultaViewModel(
     }
 
     fun onBuscar() {
+        if (sesion?.perfil?.let { PermisosPorPerfil.puedeConsultarDocumentos(it) } != true) {
+            _uiState.update { it.copy(errorMessage = "Tu perfil no tiene permiso para consultar expedientes.") }
+            return
+        }
         val state = _uiState.value
         // Defensa en profundidad (RF-12): con RUT fijo, buscar solo puede
         // recaer sobre el propio expediente, nunca sobre el de un tercero.
@@ -70,12 +74,45 @@ class ConsultaViewModel(
         }
         _uiState.update { it.copy(isBuscando = true, errorMessage = null) }
         viewModelScope.launch {
-            val docs = repo.buscarPorRut(rutBuscado)
             val funcionario = repo.buscarFuncionario(rutBuscado)
             // Semana 9.2: cuántos documentos hay hoy en el dispositivo (SQLite)
             val totalLocal = repo.contarDocumentos()
 
-            if (docs.isEmpty() && funcionario == null) {
+            val requiereCentroAsignado = sesion?.perfil == cl.cmq.salud.domain.model.Perfil.ADM ||
+                sesion?.perfil == cl.cmq.salud.domain.model.Perfil.JEF
+            val fueraDelCentro = requiereCentroAsignado &&
+                (sesion?.centroAsignado == null || funcionario?.centroSalud != sesion.centroAsignado)
+            val docsBase = if (fueraDelCentro) emptyList() else repo.buscarPorRut(rutBuscado)
+            val docs = docsBase.filter { documento ->
+                PermisosPorPerfil.puedeVerDocumento(
+                    perfil = sesion?.perfil ?: return@filter false,
+                    rutDocumento = documento.rutFuncionario,
+                    rutSesion = sesion.rut,
+                    centroDocumento = funcionario?.centroSalud,
+                    centroSesion = sesion.centroAsignado,
+                    categoria = "${documento.categoriaDocumento.orEmpty()} ${documento.nombreArchivo}"
+                )
+            }
+            if (fueraDelCentro) {
+                sesion?.let {
+                    repo.registrarAuditoria(
+                        actorRut = it.rut,
+                        accion = "ACCESO_DENEGADO",
+                        recurso = "EXPEDIENTE",
+                        detalle = "Consulta fuera del centro asignado"
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        isBuscando = false,
+                        funcionario = null,
+                        documentos = emptyList(),
+                        documentosFiltrados = emptyList(),
+                        totalEnAlmacenamiento = totalLocal,
+                        errorMessage = "El expediente está fuera del centro de salud asignado a tu perfil."
+                    )
+                }
+            } else if (docs.isEmpty() && funcionario == null) {
                 // Meta 6: estado vacio real (CA-06 de la Meta 1, antes pendiente)
                 _uiState.update {
                     it.copy(
@@ -89,6 +126,12 @@ class ConsultaViewModel(
                     )
                 }
             } else {
+                repo.registrarAuditoria(
+                    actorRut = sesion?.rut ?: "Sistema",
+                    accion = "CONSULTA",
+                    recurso = "EXPEDIENTE",
+                    detalle = "Consulta de expediente ${rutBuscado.trim()}"
+                )
                 // Meta 6: el resumen sale del repositorio (E2), no de datos hardcodeados
                 _uiState.update {
                     it.copy(

@@ -18,5 +18,6 @@ data class SesionActual(
     val rut: String,
     val nombreCompleto: String,
     val perfil: Perfil,
-    val correoInstitucional: String
+    val correoInstitucional: String,
+    val centroAsignado: String? = null
 )

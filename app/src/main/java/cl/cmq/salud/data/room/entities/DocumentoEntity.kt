@@ -2,6 +2,7 @@
 package cl.cmq.salud.data.room.entities
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -62,5 +63,11 @@ data class DocumentoEntity(
 
     val comentarioValidacion: String?,
 
-    val urlSharePoint: String?
+    val urlSharePoint: String?,
+
+    val categoriaDocumento: String? = null,
+    val versionAnteriorId: Long? = null,
+    @ColumnInfo(defaultValue = "1") val numeroVersion: Int = 1,
+    @ColumnInfo(defaultValue = "1") val esVersionVigente: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val archivado: Boolean = false
 )

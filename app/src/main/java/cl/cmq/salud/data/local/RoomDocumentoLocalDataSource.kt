@@ -2,6 +2,7 @@
 package cl.cmq.salud.data.local
 
 import cl.cmq.salud.data.room.dao.DocumentoDao
+import cl.cmq.salud.data.room.dao.RegistroDao
 import cl.cmq.salud.data.room.entities.DocumentoEntity
 import cl.cmq.salud.data.room.entities.FuncionarioEntity
 import cl.cmq.salud.domain.model.Documento
@@ -20,7 +21,8 @@ import cl.cmq.salud.domain.model.Funcionario
  * `suspend` y Room las ejecuta en su propio executor.
  */
 class RoomDocumentoLocalDataSource(
-    private val dao: DocumentoDao
+    private val dao: DocumentoDao,
+    private val registros: RegistroDao? = null
 ) : DocumentoLocalDataSource {
 
     override suspend fun buscarFuncionario(rut: String): Funcionario? =
@@ -31,14 +33,37 @@ class RoomDocumentoLocalDataSource(
         return funcionario
     }
 
-    override suspend fun buscarDocumentosPorRut(rut: String): List<Documento> =
-        dao.getDocumentosPorRut(rut.trim()).map { it.toDomain() }
+    override suspend fun actualizarFuncionario(funcionario: Funcionario): Boolean {
+        return dao.actualizarFuncionario(funcionario.toEntity()) > 0
+    }
 
-    override suspend fun buscarDocumentosPorCargador(rut: String): List<Documento> =
-        dao.getDocumentosPorCargador(rut.trim()).map { it.toDomain() }
+    override suspend fun buscarDocumentosPorRut(rut: String): List<Documento> {
+        actualizarVencimientos()
+        return dao.getDocumentosPorRut(rut.trim()).map { it.toDomain() }
+    }
 
-    override suspend fun buscarDocumentoPorId(idDocumento: Int): Documento? =
-        dao.getDocumentoById(idDocumento.toLong())?.toDomain()
+    override suspend fun listarTodosLosDocumentos(): List<Documento> {
+        actualizarVencimientos()
+        return dao.getTodosLosDocumentos().map { it.toDomain() }
+    }
+
+    override suspend fun listarDocumentosPorCentro(centro: String): List<Documento> {
+        actualizarVencimientos()
+        return dao.getDocumentosPorCentro(centro).map { it.toDomain() }
+    }
+
+    override suspend fun buscarDocumentosPorCargador(rut: String): List<Documento> {
+        actualizarVencimientos()
+        return dao.getDocumentosPorCargador(rut.trim()).map { it.toDomain() }
+    }
+
+    override suspend fun buscarDocumentoPorId(idDocumento: Int): Documento? {
+        actualizarVencimientos()
+        return dao.getDocumentoById(idDocumento.toLong())?.toDomain()
+    }
+
+    override suspend fun existeDuplicado(rut: String, categoria: String, hash: String): Boolean =
+        dao.existeDuplicado(rut.trim(), categoria, hash)
 
     override suspend fun insertarDocumento(documento: Documento): Documento {
         val id = dao.insertar(documento.toEntity())
@@ -53,20 +78,52 @@ class RoomDocumentoLocalDataSource(
 
     override suspend fun eliminarDocumento(idDocumento: Int): Boolean {
         val existente = dao.getDocumentoById(idDocumento.toLong()) ?: return false
-        dao.eliminar(existente)
+        dao.actualizar(existente.copy(archivado = true))
         return true
     }
 
     override suspend fun listarPendientes(): List<Documento> {
+        actualizarVencimientos()
         val pendientes =
-            dao.getDocumentosPorEstado(EstadoDocumento.PENDIENTE.name) +
-                dao.getDocumentosPorEstado(EstadoDocumento.PENDIENTE_CORRECCION.name)
+                dao.getDocumentosPorEstado(EstadoDocumento.PENDIENTE.name).filterNot { it.archivado } +
+                dao.getDocumentosPorEstado(EstadoDocumento.PENDIENTE_CORRECCION.name).filterNot { it.archivado }
         return pendientes
             .sortedWith(compareByDescending<DocumentoEntity> { it.fechaCarga }.thenByDescending { it.idDocumento })
             .map { it.toDomain() }
     }
 
+    override suspend fun listarPendientesPorCentro(centro: String): List<Documento> {
+        actualizarVencimientos()
+        return dao.getPendientesPorCentro(centro).map { it.toDomain() }
+    }
+
     override suspend fun contarDocumentos(): Int = dao.contarDocumentos()
+
+    private suspend fun actualizarVencimientos() {
+        val hoy = java.time.LocalDate.now()
+        val zona = java.time.ZoneId.systemDefault()
+        val ahora = hoy.atStartOfDay(zona).toEpochSecond()
+        dao.marcarVencidos(ahora)
+
+        val desde = hoy.plusDays(15).atStartOfDay(zona).toEpochSecond()
+        val hasta = hoy.plusDays(16).atStartOfDay(zona).toEpochSecond()
+        dao.listarPorVencer(desde, hasta).forEach { documento ->
+            listOf(documento.rutFuncionario, "12.345.678-9").distinct().forEach { destinatario ->
+                if (registros?.existeAlertaVencimiento(destinatario, documento.idDocumento) != true) {
+                    registros?.insertarNotificacion(
+                        cl.cmq.salud.data.room.entities.NotificacionEntity(
+                            destinatarioRut = destinatario,
+                            idDocumento = documento.idDocumento,
+                            tipo = "VENCIMIENTO",
+                            titulo = "Documento próximo a vencer",
+                            mensaje = "El documento ${documento.nombreArchivo} vence el ${epochAIso(documento.fechaVencimiento ?: desde)}.",
+                            fechaEpoch = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -104,7 +161,12 @@ private fun DocumentoEntity.toDomain(): Documento = Documento(
     comentarioValidacion = comentarioValidacion,
     hashArchivo = hash,
     urlSharePoint = urlSharePoint,
-    rutaLocal = uriLocal.ifBlank { null }
+    rutaLocal = uriLocal.ifBlank { null },
+    categoriaDocumento = categoriaDocumento,
+    versionAnteriorId = versionAnteriorId?.toInt(),
+    numeroVersion = numeroVersion,
+    esVersionVigente = esVersionVigente,
+    archivado = archivado
 )
 
 /* ------------------------------------------------------------------ */
@@ -146,7 +208,12 @@ private fun Documento.toEntity(fechaModificacion: Long = fechaAIso(fechaCarga)):
         descripcion = descripcion,
         fechaVencimiento = fechaVencimiento?.let { fechaAIso(it) },
         comentarioValidacion = comentarioValidacion,
-        urlSharePoint = urlSharePoint
+        urlSharePoint = urlSharePoint,
+        categoriaDocumento = categoriaDocumento,
+        versionAnteriorId = versionAnteriorId?.toLong(),
+        numeroVersion = numeroVersion,
+        esVersionVigente = esVersionVigente,
+        archivado = archivado
     )
 
 /** Fecha ISO (`yyyy-MM-dd`) -> epoch (segundos). 0 si el texto no es una fecha. */

@@ -19,8 +19,8 @@ import kotlinx.coroutines.launch
  * registro de la decision de jefatura. MVVM: la View solo dibuja y emite
  * eventos; las reglas (comentario obligatorio en rechazo/correccion) viven aqui.
  *
- * Separacion de perfiles: solo los perfiles con facultad de validar (hoy ADM,
- * RF-07) pueden listar la bandeja y registrar decisiones. El grafo ya reserva
+ * Separación de perfiles: Jefatura y RR. HH. pueden listar la bandeja y
+ * registrar decisiones dentro de su ámbito. El grafo ya reserva
  * la ruta; aqui se vuelve a exigir el permiso antes de cada accion sensible
  * (defensa en profundidad: no basta con ocultar el destino).
  */
@@ -56,7 +56,7 @@ class ValidacionViewModel(
         }
         _uiState.update { it.copy(isLoading = true, errorPermiso = null) }
         viewModelScope.launch {
-            val pendientes = repo.listarPendientes()
+            val pendientes = pendientesPermitidos()
             _uiState.update { it.copy(isLoading = false, pendientes = pendientes) }
         }
     }
@@ -110,8 +110,13 @@ class ValidacionViewModel(
 
         _uiState.update { it.copy(isProcesando = true, comentarioError = null) }
         viewModelScope.launch {
-            val actualizado = repo.registrarDecision(doc.idDocumento, nuevoEstado, state.comentario.trim())
-            val restantes = repo.listarPendientes()
+            val actualizado = repo.registrarDecision(
+                doc.idDocumento,
+                nuevoEstado,
+                state.comentario.trim(),
+                actorRut = sesion?.rut ?: "Sistema"
+            )
+            val restantes = pendientesPermitidos()
             _uiState.update {
                 it.copy(
                     isProcesando = false,
@@ -134,5 +139,13 @@ class ValidacionViewModel(
         EstadoDocumento.RECHAZADO -> "rechazado"
         EstadoDocumento.PENDIENTE_CORRECCION -> "marcado como pendiente de corrección"
         else -> "actualizado a ${estado.name}"
+    }
+
+    private suspend fun pendientesPermitidos() = when (sesion?.perfil) {
+        cl.cmq.salud.domain.model.Perfil.JEF ->
+            sesion.centroAsignado?.let { repo.listarPendientesPorCentro(it) }.orEmpty()
+                .filterNot { PermisosPorPerfil.esDocumentoSensible("${it.categoriaDocumento.orEmpty()} ${it.nombreArchivo}") }
+        cl.cmq.salud.domain.model.Perfil.RRHH -> repo.listarPendientes()
+        else -> emptyList()
     }
 }

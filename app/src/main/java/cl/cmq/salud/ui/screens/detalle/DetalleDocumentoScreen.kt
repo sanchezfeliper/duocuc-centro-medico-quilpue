@@ -55,6 +55,7 @@ fun DetalleDocumentoScreen(
     idDocumento: Int,
     onVolver: () -> Unit,
     onEditar: (Int) -> Unit = {},
+    onEnviarCorreccion: (Int) -> Unit = {},
     onEliminado: () -> Unit = onVolver,
     vm: DetalleViewModel = viewModel(
         key = "detalle_$idDocumento",
@@ -66,30 +67,6 @@ fun DetalleDocumentoScreen(
     // Semana 10: al confirmarse el borrado, la pantalla vuelve al expediente.
     LaunchedEffect(state.documentoEliminado) {
         if (state.documentoEliminado) onEliminado()
-    }
-
-    if (state.showConfirmarEliminar) {
-        AlertDialog(
-            onDismissRequest = { vm.cancelarEliminar() },
-            title = { Text("Eliminar documento") },
-            text = {
-                Text(
-                    "¿Confirma eliminar el documento #$idDocumento " +
-                        "(${state.documento?.nombreArchivo ?: ""})? " +
-                        "Esta acción borra el registro del almacenamiento local y no se puede deshacer."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { vm.eliminarDocumento() }) {
-                    Text("Eliminar", color = Red, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { vm.cancelarEliminar() }) {
-                    Text("Cancelar")
-                }
-            }
-        )
     }
 
     Scaffold(
@@ -139,7 +116,9 @@ fun DetalleDocumentoScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "FOLIO #${doc.idDocumento}",
+                                "FOLIO #${doc.idDocumento} · VERSIÓN ${doc.numeroVersion}" +
+                                    (if (doc.esVersionVigente) " · VIGENTE" else if (doc.estado == cl.cmq.salud.domain.model.EstadoDocumento.PENDIENTE || doc.estado == cl.cmq.salud.domain.model.EstadoDocumento.PENDIENTE_CORRECCION) " · PENDIENTE DE REVISIÓN" else " · HISTÓRICA") +
+                                    (if (doc.archivado) " · ARCHIVADO" else ""),
                                 color = Blue,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -167,17 +146,18 @@ fun DetalleDocumentoScreen(
 
                     BloqueMetadato(
                         label = "ORIGEN",
-                        value = "Almacenamiento local del dispositivo · SQLite"
+                        value = "Almacenamiento local del dispositivo · Room"
                     )
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Box(modifier = Modifier.weight(1f)) {
-                            BloqueMetadato(label = "TIPO", value = doc.tipo)
+                            BloqueMetadato(label = "CATEGORÍA", value = doc.categoriaDocumento ?: "Sin categoría registrada")
                         }
                         Spacer(Modifier.width(9.dp))
                         Box(modifier = Modifier.weight(1f)) {
-                            BloqueMetadato(label = "FECHA DE CARGA", value = doc.fechaCarga)
+                            BloqueMetadato(label = "FORMATO", value = doc.tipo)
                         }
                     }
+                    BloqueMetadato(label = "FECHA DE CARGA", value = doc.fechaCarga)
                     BloqueMetadato(label = "CARGADO POR", value = doc.usuarioCarga)
                     BloqueMetadato(
                         label = "FUNCIONARIO ASOCIADO",
@@ -207,33 +187,15 @@ fun DetalleDocumentoScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(12.dp))
-                    if (state.accesoRegistrado) {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 10.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Mint)
-                        ) {
-                            Text(
-                                "Acceso registrado en la bitácora de auditoría.",
-                                color = Blue,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
+                    // Las correcciones se envían como una versión pendiente; el
+                    // documento previo permanece conservado en el expediente.
+                    if (state.puedeEnviarCorreccion) {
+                        Spacer(Modifier.height(9.dp))
+                        SecondaryButton(
+                            text = "Enviar corrección",
+                            onClick = { onEnviarCorreccion(idDocumento) }
+                        )
                     }
-                    PrimaryButton(
-                        text = if (state.accesoRegistrado) "Registrar otro acceso" else "Registrar acceso de descarga",
-                        onClick = { vm.registrarAccesoDescarga() }
-                    )
-
-                    // Semana 10: acciones de gestión del registro (editar / eliminar).
-                    // Separación de perfiles: solo se ofrecen si el perfil activo
-                    // tiene el permiso sobre ESTE documento (RF-07). El ViewModel
-                    // vuelve a validar antes de ejecutar (defensa en profundidad).
                     if (state.puedeEditar) {
                         Spacer(Modifier.height(9.dp))
                         SecondaryButton(
@@ -241,21 +203,7 @@ fun DetalleDocumentoScreen(
                             onClick = { onEditar(idDocumento) }
                         )
                     }
-                    if (state.puedeEliminar) {
-                        Spacer(Modifier.height(9.dp))
-                        TextButton(
-                            onClick = { vm.abrirConfirmacionEliminar() },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                "Eliminar documento",
-                                color = Red,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    if (!state.puedeEditar && !state.puedeEliminar) {
+                    if (!state.puedeEditar && !state.puedeEnviarCorreccion) {
                         Spacer(Modifier.height(9.dp))
                         Text(
                             "Este documento no admite cambios: ya fue revisado o no pertenece a tu expediente.",
@@ -264,16 +212,6 @@ fun DetalleDocumentoScreen(
                             lineHeight = 16.sp
                         )
                     }
-                    state.errorEliminar?.let { mensaje ->
-                        Text(
-                            mensaje,
-                            color = Red,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-
                     Spacer(Modifier.height(9.dp))
                     SecondaryButton(text = "Volver al expediente", onClick = onVolver)
                     Spacer(Modifier.height(12.dp))

@@ -3,13 +3,22 @@ package cl.cmq.salud.di
 
 import android.content.Context
 import cl.cmq.salud.data.DocumentRepository
+import cl.cmq.salud.data.CuentaRepository
+import cl.cmq.salud.data.TipoDocumentoRepository
+import cl.cmq.salud.data.SeguridadRepository
+import cl.cmq.salud.data.SolicitudCambioRepository
 import cl.cmq.salud.data.local.AlmacenFotosLocales
 import cl.cmq.salud.data.local.RoomDocumentoLocalDataSource
+import cl.cmq.salud.data.room.dao.RegistroDao
 import cl.cmq.salud.data.room.database.CmqSaludDatabase
 import cl.cmq.salud.domain.session.SesionActual
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Contenedor de dependencias (Meta Semana 9).
@@ -27,6 +36,12 @@ object AppContainer {
 
     private var repositorio: DocumentRepository? = null
     private var almacenFotosInterno: AlmacenFotosLocales? = null
+    private var registroDaoInterno: RegistroDao? = null
+    private var cuentaRepositoryInterno: CuentaRepository? = null
+    private var tipoDocumentoRepositoryInterno: TipoDocumentoRepository? = null
+    private var seguridadRepositoryInterno: SeguridadRepository? = null
+    private var solicitudCambioRepositoryInterno: SolicitudCambioRepository? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _sesionActual = MutableStateFlow<SesionActual?>(null)
 
@@ -45,6 +60,26 @@ object AppContainer {
         get() = almacenFotosInterno
             ?: error("AppContainer no inicializado: llame a inicializar(context) en Application.onCreate")
 
+    val registroDao: RegistroDao
+        get() = registroDaoInterno
+            ?: error("AppContainer no inicializado: llame a inicializar(context) en Application.onCreate")
+
+    val cuentaRepository: CuentaRepository
+        get() = cuentaRepositoryInterno
+            ?: error("AppContainer no inicializado: llame a inicializar(context) en Application.onCreate")
+
+    val tipoDocumentoRepository: TipoDocumentoRepository
+        get() = tipoDocumentoRepositoryInterno
+            ?: error("AppContainer no inicializado: llame a inicializar(context) en Application.onCreate")
+
+    val seguridadRepository: SeguridadRepository
+        get() = seguridadRepositoryInterno
+            ?: error("AppContainer no inicializado: llame a inicializar(context) en Application.onCreate")
+
+    val solicitudCambioRepository: SolicitudCambioRepository
+        get() = solicitudCambioRepositoryInterno
+            ?: error("AppContainer no inicializado: llame a inicializar(context) en Application.onCreate")
+
     /** Abre sesion: Login la llama al resolver credenciales validas. */
     fun iniciarSesion(sesion: SesionActual) {
         _sesionActual.value = sesion
@@ -60,7 +95,14 @@ object AppContainer {
         val app = context.applicationContext
         if (repositorio == null) {
             val database = CmqSaludDatabase.getInstance(app)
-            repositorio = DocumentRepository(RoomDocumentoLocalDataSource(database.documentoDao))
+            registroDaoInterno = database.registroDao
+            cuentaRepositoryInterno = CuentaRepository(database.cuentaDao)
+            tipoDocumentoRepositoryInterno = TipoDocumentoRepository(database.tipoDocumentoDao)
+            repositorio = DocumentRepository(RoomDocumentoLocalDataSource(database.documentoDao, database.registroDao), database.registroDao)
+            seguridadRepositoryInterno = SeguridadRepository(database.seguridadDao, database.cuentaDao, repositorio!!)
+            solicitudCambioRepositoryInterno = SolicitudCambioRepository(database.solicitudCambioDao, repositorio!!, cuentaRepositoryInterno!!)
+            scope.launch { cuentaRepositoryInterno?.sembrarCuentasDemo() }
+            scope.launch { tipoDocumentoRepositoryInterno?.sembrarCatalogoInicial() }
         }
         if (almacenFotosInterno == null) {
             almacenFotosInterno = AlmacenFotosLocales(app)
