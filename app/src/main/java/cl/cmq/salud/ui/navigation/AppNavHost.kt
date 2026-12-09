@@ -2,6 +2,7 @@
 package cl.cmq.salud.ui.navigation
 
 import android.widget.Toast
+import android.os.SystemClock
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,17 +18,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.delay
 import cl.cmq.salud.di.AppContainer
 import cl.cmq.salud.domain.permissions.PermisosPorPerfil
 import cl.cmq.salud.domain.session.SesionActual
@@ -40,8 +47,15 @@ import cl.cmq.salud.ui.screens.consulta.ConsultaExpedienteScreen
 import cl.cmq.salud.ui.screens.detalle.DetalleDocumentoScreen
 import cl.cmq.salud.ui.screens.home.HomeScreen
 import cl.cmq.salud.ui.screens.login.LoginScreen
+import cl.cmq.salud.ui.screens.auditoria.AuditoriaScreen
+import cl.cmq.salud.ui.screens.cuentas.CuentasScreen
+import cl.cmq.salud.ui.screens.reportes.ReportesScreen
+import cl.cmq.salud.ui.screens.notificaciones.NotificacionesScreen
+import cl.cmq.salud.ui.screens.tipos.TiposScreen
+import cl.cmq.salud.ui.screens.seguridad.SeguridadScreen
 import cl.cmq.salud.ui.screens.perfil.PerfilScreen
 import cl.cmq.salud.ui.screens.validacion.ValidacionScreen
+import cl.cmq.salud.ui.screens.solicitudes.SolicitudesScreen
 import cl.cmq.salud.ui.theme.Grey
 import cl.cmq.salud.ui.theme.Navy
 import cl.cmq.salud.ui.theme.Spruce
@@ -64,6 +78,17 @@ fun AppNavHost() {
     val navController = rememberNavController()
     val context = LocalContext.current
     val sesion by AppContainer.sesionActual.collectAsState()
+    val ultimaInteraccion = remember(sesion) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+
+    LaunchedEffect(sesion) {
+        while (sesion != null) {
+            delay(1_000)
+            if (SystemClock.elapsedRealtime() - ultimaInteraccion.longValue >= 5 * 60 * 1_000L) {
+                AppContainer.cerrarSesion()
+                break
+            }
+        }
+    }
 
     // Guardia de sesion: si la sesion se cierra (o nunca se abrio) estando en
     // una pantalla interna, se vuelve al login limpiando la pila.
@@ -107,6 +132,19 @@ fun AppNavHost() {
     NavHost(
         navController = navController,
         startDestination = AppDestinos.Login.route,
+        modifier = Modifier
+            .pointerInput(sesion) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        ultimaInteraccion.longValue = SystemClock.elapsedRealtime()
+                    }
+                }
+            }
+            .onKeyEvent {
+                ultimaInteraccion.longValue = SystemClock.elapsedRealtime()
+                false
+            },
         // Animaciones de transicion entre destinos (Compose Navigation).
         // Enter: la pantalla nueva se desliza desde la derecha al avanzar y
         // desde la izquierda al volver; las salidas se desvanecen. Da
@@ -180,6 +218,13 @@ fun AppNavHost() {
                 // Las tarjetas del contenido sí apuntan a un destino concreto.
                 onNavigateExpediente = { navigateToMainDestination(BottomNavItem.EXPEDIENTE) },
                 onNavigateRevision = { navigateToMainDestination(BottomNavItem.REVISION) },
+                onNavigateNotificaciones = { navController.navigate(AppDestinos.Notificaciones.route) },
+                onNavigateAuditoria = { navController.navigate(AppDestinos.Auditoria.route) },
+                onNavigateCuentas = { navController.navigate(AppDestinos.Cuentas.route) },
+                onNavigateTipos = { navController.navigate(AppDestinos.Tipos.route) },
+                onNavigateSeguridad = { navController.navigate(AppDestinos.Seguridad.route) },
+                onNavigateReportes = { navController.navigate(AppDestinos.Reportes.route) },
+                onNavigateSolicitudes = { navController.navigate(AppDestinos.Solicitudes.route) },
                 onCerrarSesion = {
                     AppContainer.cerrarSesion()
                     navController.navigate(AppDestinos.Login.route) {
@@ -189,8 +234,95 @@ fun AppNavHost() {
             )
         }
 
+        composable(AppDestinos.Notificaciones.route) {
+            SesionRequerida(sesion) {
+                NotificacionesScreen(onVolver = { navController.popBackStack() })
+            }
+        }
+
+        composable(AppDestinos.Solicitudes.route) {
+            SesionRequerida(sesion) { activa ->
+                if (activa.perfil in setOf(
+                        cl.cmq.salud.domain.model.Perfil.FUN,
+                        cl.cmq.salud.domain.model.Perfil.ADM,
+                        cl.cmq.salud.domain.model.Perfil.JEF,
+                        cl.cmq.salud.domain.model.Perfil.RRHH,
+                        cl.cmq.salud.domain.model.Perfil.SYS,
+                        cl.cmq.salud.domain.model.Perfil.TIC,
+                        cl.cmq.salud.domain.model.Perfil.SUP
+                    )
+                ) SolicitudesScreen(onVolver = { navController.popBackStack() })
+                else AccesoDenegado(onVolver = { navController.popBackStack() })
+            }
+        }
+
+        composable(AppDestinos.Auditoria.route) {
+            SesionRequerida(sesion) { activa ->
+                if (PermisosPorPerfil.veBitacora(activa.perfil)) {
+                    AuditoriaScreen(onVolver = { navController.popBackStack() })
+                } else {
+                    AccesoDenegado(onVolver = { navController.popBackStack() })
+                }
+            }
+        }
+
+        composable(AppDestinos.Cuentas.route) {
+            SesionRequerida(sesion) { activa ->
+                if (activa.perfil == cl.cmq.salud.domain.model.Perfil.SYS) {
+                    CuentasScreen(onVolver = { navController.popBackStack() })
+                } else {
+                    AccesoDenegado(onVolver = { navController.popBackStack() })
+                }
+            }
+        }
+
+        composable(AppDestinos.Tipos.route) {
+            SesionRequerida(sesion) { activa ->
+                if (activa.perfil == cl.cmq.salud.domain.model.Perfil.SYS) {
+                    TiposScreen(onVolver = { navController.popBackStack() })
+                } else {
+                    AccesoDenegado(onVolver = { navController.popBackStack() })
+                }
+            }
+        }
+
+        composable(AppDestinos.Seguridad.route) {
+            SesionRequerida(sesion) { activa ->
+                if (activa.perfil in setOf(
+                        cl.cmq.salud.domain.model.Perfil.SYS,
+                        cl.cmq.salud.domain.model.Perfil.TIC,
+                        cl.cmq.salud.domain.model.Perfil.SUP
+                    )
+                ) {
+                    SeguridadScreen(
+                        onVolver = { navController.popBackStack() },
+                        onAbrirDocumento = { id -> navController.navigate(AppDestinos.Detalle.crearRuta(id)) }
+                    )
+                } else {
+                    AccesoDenegado(onVolver = { navController.popBackStack() })
+                }
+            }
+        }
+
+        composable(AppDestinos.Reportes.route) {
+            SesionRequerida(sesion) { activa ->
+                if (activa.perfil in setOf(
+                        cl.cmq.salud.domain.model.Perfil.ADM,
+                        cl.cmq.salud.domain.model.Perfil.JEF,
+                        cl.cmq.salud.domain.model.Perfil.RRHH,
+                        cl.cmq.salud.domain.model.Perfil.SUP
+                    )
+                ) {
+                    ReportesScreen(onVolver = { navController.popBackStack() })
+                } else {
+                    AccesoDenegado(onVolver = { navController.popBackStack() })
+                }
+            }
+        }
+
         composable(AppDestinos.Expediente.route) {
-            ConsultaExpedienteScreen(
+            val perfil = sesion?.perfil
+            if (perfil != null && PermisosPorPerfil.puedeConsultarDocumentos(perfil)) ConsultaExpedienteScreen(
                 onVolver = { navController.popBackStack() },
                 onMainDestinationSelected = ::navigateToMainDestination,
                 // La barra refleja el perfil activo: administración también ve
@@ -200,7 +332,7 @@ fun AppNavHost() {
                 onDocumentoClick = { idDocumento ->
                     navController.navigate(AppDestinos.Detalle.crearRuta(idDocumento))
                 }
-            )
+            ) else AccesoDenegado(onVolver = { navController.popBackStack() })
         }
 
         // Meta 6: P04 Detalle. El ID llega como argumento de navegacion y el
@@ -212,8 +344,9 @@ fun AppNavHost() {
             DetalleDocumentoScreen(
                 idDocumento = idDocumento,
                 onVolver = { navController.popBackStack() },
-                // Semana 10: Editar abre el formulario en modo edicion con el ID.
+                // ADM/RRHH editan el mismo folio; FUN envía una nueva versión corregida.
                 onEditar = { id -> navController.navigate(AppDestinos.EditarCarga.crearRuta(id)) },
+                onEnviarCorreccion = { id -> navController.navigate(AppDestinos.CorregirCarga.crearRuta(id)) },
                 // Tras eliminar, el detalle deja de tener sentido: vuelve al expediente.
                 onEliminado = {
                     navController.navigate(AppDestinos.Expediente.route) {
@@ -223,27 +356,63 @@ fun AppNavHost() {
             )
         }
 
-        // Semana 10: formulario de carga reutilizado en modo edicion.
+        // ADM/RRHH editan el mismo folio; la ruta se protege además del ViewModel.
         composable(AppDestinos.EditarCarga.route) { backStackEntry ->
-            val idDocumento = backStackEntry.arguments
-                ?.getString(AppDestinos.EditarCarga.ARG_ID)
-                ?.toIntOrNull() ?: 0
-            CargaDocumentoScreen(
-                onVolver = { navController.popBackStack() },
-                onMainDestinationSelected = ::navigateToMainDestination,
-                items = mainNavigationItemsPara(puedeRevisarActivo()),
-                vm = viewModel(
-                    key = "carga_editar_$idDocumento",
-                    factory = CargaViewModel.factory(idDocumento)
-                ),
-                onCargaExitosa = { id ->
-                    Toast.makeText(context, "Documento #$id actualizado exitosamente", Toast.LENGTH_SHORT).show()
-                    // Vuelve al expediente para ver el registro ya actualizado.
-                    navController.navigate(AppDestinos.Expediente.route) {
-                        popUpTo(AppDestinos.Detalle.route) { inclusive = true }
-                    }
+            SesionRequerida(sesion) { activa ->
+                if (activa.perfil in setOf(
+                        cl.cmq.salud.domain.model.Perfil.ADM,
+                        cl.cmq.salud.domain.model.Perfil.RRHH
+                    )
+                ) {
+                    val idDocumento = backStackEntry.arguments
+                        ?.getString(AppDestinos.EditarCarga.ARG_ID)
+                        ?.toIntOrNull() ?: 0
+                    CargaDocumentoScreen(
+                        onVolver = { navController.popBackStack() },
+                        onMainDestinationSelected = ::navigateToMainDestination,
+                        items = mainNavigationItemsPara(puedeRevisarActivo()),
+                        vm = viewModel(
+                            key = "carga_editar_$idDocumento",
+                            factory = CargaViewModel.factory(idDocumento)
+                        ),
+                        onCargaExitosa = { id ->
+                            Toast.makeText(context, "Documento #$id actualizado exitosamente", Toast.LENGTH_SHORT).show()
+                            navController.navigate(AppDestinos.Expediente.route) {
+                                popUpTo(AppDestinos.Detalle.route) { inclusive = true }
+                            }
+                        }
+                    )
+                } else {
+                    AccesoDenegado(onVolver = { navController.popBackStack() })
                 }
-            )
+            }
+        }
+
+        composable(AppDestinos.CorregirCarga.route) { backStackEntry ->
+            SesionRequerida(sesion) { activa ->
+                if (activa.perfil == cl.cmq.salud.domain.model.Perfil.FUN) {
+                    val idDocumento = backStackEntry.arguments
+                        ?.getString(AppDestinos.CorregirCarga.ARG_ID)
+                        ?.toIntOrNull() ?: 0
+                    CargaDocumentoScreen(
+                        onVolver = { navController.popBackStack() },
+                        onMainDestinationSelected = ::navigateToMainDestination,
+                        items = mainNavigationItemsPara(puedeRevisarActivo()),
+                        vm = viewModel(
+                            key = "carga_corregir_$idDocumento",
+                            factory = CargaViewModel.factory(idDocumento, modoCorreccion = true)
+                        ),
+                        onCargaExitosa = { id ->
+                            Toast.makeText(context, "Corrección enviada como nueva versión #$id", Toast.LENGTH_SHORT).show()
+                            navController.navigate(AppDestinos.Expediente.route) {
+                                popUpTo(AppDestinos.Detalle.route) { inclusive = true }
+                            }
+                        }
+                    )
+                } else {
+                    AccesoDenegado(onVolver = { navController.popBackStack() })
+                }
+            }
         }
 
         // P06 Validacion (RF-15 a RF-17): bandeja de jefatura conectada al
@@ -264,7 +433,8 @@ fun AppNavHost() {
         }
 
         composable(AppDestinos.Carga.route) {
-            CargaDocumentoScreen(
+            val perfil = sesion?.perfil
+            if (perfil != null && PermisosPorPerfil.puedeCargarDocumentos(perfil)) CargaDocumentoScreen(
                 onVolver = { navController.popBackStack() },
                 onMainDestinationSelected = ::navigateToMainDestination,
                 items = mainNavigationItemsPara(puedeRevisarActivo()),
@@ -275,7 +445,7 @@ fun AppNavHost() {
                         popUpTo(AppDestinos.Home.route) { inclusive = true }
                     }
                 }
-            )
+            ) else AccesoDenegado(onVolver = { navController.popBackStack() })
         }
     }
 }

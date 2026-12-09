@@ -21,12 +21,18 @@ Esta app entrega un MVP que resuelve ese núcleo: cargar un documento, consultar
 
 | Área | Qué hace |
 |---|---|
-| **Autenticación** | Ingreso con RUT y contraseña; la sesión determina el perfil activo. |
-| **Home por rol** | El resumen cambia según el perfil: el funcionario ve su expediente, administración ve la bandeja de revisión. |
+| **Autenticación** | Ingreso con RUT y contraseña, bloqueo tras 5 intentos fallidos y cierre por 5 minutos de inactividad. |
+| **Home por rol** | El resumen y los accesos cambian según el perfil y su alcance. |
 | **Carga de documentos** | Formulario con validaciones (RUT Módulo 11, campos obligatorios, catálogo de tipos), adjunto desde el dispositivo y captura con cámara. |
-| **Consulta de expediente** | Listado y búsqueda de documentos; el funcionario solo ve los suyos, administración puede buscar otros RUT. |
-| **Detalle y CRUD** | Ver un documento, editarlo o eliminarlo con confirmación. |
-| **Validación (bandeja)** | Aprobar o rechazar con comentario, reservado a los perfiles con permiso de revisión. |
+| **Consulta de expediente** | Búsqueda por RUT; Funcionario ve lo propio y ADM/Jefatura solo el centro asignado. |
+| **Detalle y versiones** | Ver un documento y enviar una corrección como nueva versión pendiente, conservando el registro anterior. |
+| **Validación (bandeja)** | Jefatura y RR. HH. revisan; aprobar, rechazar o pedir corrección deja comentario. |
+| **Vencimientos** | Registrar una fecha de vencimiento y marcar el documento como vencido cuando corresponda. |
+| **Notificaciones y auditoría** | Avisos dentro de la app y bitácora de acciones persistidos en Room. |
+| **Cuentas** | SYS crea, activa y desactiva cuentas; las contraseñas se guardan con PBKDF2 y sal. |
+| **Catálogo documental** | SYS mantiene tipos documentales activos y define una vigencia predeterminada opcional; Carga usa ese catálogo desde Room. |
+| **Seguridad** | TIC registra y sigue incidentes; TIC/SUP solicitan acceso excepcional a un folio y SYS autoriza o rechaza dejando trazabilidad. |
+| **Reportes** | Indicadores agregados de estado y vencimientos, con alcance por perfil. |
 | **Perfil** | Datos de la sesión activa y cierre de sesión. |
 | **Persistencia** | Los documentos sobreviven al cierre de la app (Room sobre SQLite). |
 
@@ -34,14 +40,19 @@ Esta app entrega un MVP que resuelve ese núcleo: cargar un documento, consultar
 
 ## Perfiles y cuentas de demostración
 
-La autenticación es simulada (supuesto S-01): mientras no exista backend institucional, la app reconoce dos cuentas ficticias definidas en `domain/validation/CatalogoCuentasDemo.kt`.
+La autenticación es simulada (supuesto S-01): mientras no exista backend institucional, la app reconoce cuentas ficticias definidas en `domain/validation/CatalogoCuentasDemo.kt`.
 
 | Perfil | RUT | Contraseña | Puede |
 |---|---|---|---|
-| Personal administrativo (ADM) | `12.345.678-9` | `admin123` | Validar, buscar cualquier expediente, cargar para otro RUT |
+| Personal administrativo (ADM) | `12.345.678-9` | `admin123` | Gestionar documentos del centro asignado; no aprueba |
 | Funcionario (FUN) | `18.765.432-7` | `funcionario123` | Cargar y consultar **solo** su propio expediente |
+| Recursos Humanos (RRHH) | `15.222.333-4` | `rrhh123` | Consultar expedientes y revisar documentos |
+| Jefatura (JEF) | `16.333.444-5` | `jefatura123` | Revisar los documentos del centro asignado |
+| Administrador del sistema (SYS) | `17.444.555-6` | `sistema123` | Consultar bitácora; sin acceso a documentos |
+| TI/Ciberseguridad (TIC) | `19.555.666-7` | `seguridad123` | Consultar bitácora; sin acceso a documentos |
+| Supervisor institucional (SUP) | `20.666.777-8` | `supervisor123` | Consultar indicadores agregados; sin acceso a expedientes |
 
-El MVP activa **ADM** y **FUN**. El modelo reconoce además JEF, RRHH, SYS y TIC (existen en el catálogo para futuras iteraciones), pero hoy se tratan como perfiles sin privilegios.
+El prototipo incluye cuentas ficticias para **ADM**, **FUN**, **RRHH**, **JEF**, **SYS**, **TIC** y **SUP**. SYS administra cuentas y el catálogo local, y consulta la bitácora; TIC consulta la bitácora y gestiona incidentes; SUP ve indicadores agregados. SYS no accede directamente a documentos. TIC y SUP tampoco acceden directamente: pueden solicitar acceso excepcional a un único folio y SYS debe autorizarlo antes de que se muestre el contenido. En este MVP la autorización dura 30 minutos, como supuesto operativo porque la especificación no define duración. Las cuentas, avisos, incidentes, solicitudes y eventos de auditoría se guardan en Room. Las notificaciones push y correo institucional quedan fuera. ADM y JEF se limitan al centro asignado en los datos de demostración.
 
 > Las contraseñas son valores de demostración y viven únicamente en el código. No hay credenciales reales en el repositorio (RN-03).
 
@@ -49,7 +60,7 @@ El MVP activa **ADM** y **FUN**. El modelo reconoce además JEF, RRHH, SYS y TIC
 
 ## Arquitectura
 
-El proyecto sigue **MVVM** con separación estricta por capas: cada capa solo conoce a la que está inmediatamente debajo.
+Room sobre SQLite es la fuente local de verdad para los expedientes, documentos, cuentas, catálogo, solicitudes de acceso, incidentes, notificaciones y auditoría. El proyecto sigue **MVVM** con separación estricta por capas: cada capa solo conoce a la que está inmediatamente debajo.
 
 ```
 UI (Jetpack Compose)   →  ui/screens/*, ui/components/*, ui/theme/*
@@ -169,6 +180,7 @@ En `docs/` hay documentación técnica por etapa (contexto, requerimientos, alca
 - `docs/01_Contexto_y_Problema.md` — problema, actores y reglas de negocio.
 - `docs/02_Requerimientos.md` — requisitos funcionales (RF) y no funcionales (RNF).
 - `docs/03_Alcance.md` — qué entra y qué queda fuera del MVP.
+- `docs/RF01-RF25_Implementacion.md` — estado de implementación, permisos, pantallas, migración Room y límites de RF01–RF25.
 
 ---
 
@@ -178,4 +190,4 @@ En `docs/` hay documentación técnica por etapa (contexto, requerimientos, alca
 - **RN-03 – Datos ficticios:** el repositorio no contiene información real de personas.
 - **RF-02 – Cierre de sesión:** los datos sensibles se limpian de la memoria al salir.
 
-**Fuera del MVP:** backend institucional real, autenticación con proveedor de identidad, bitácora de auditoría (P08), sincronización con SharePoint y cálculo de documentos vencidos por fecha.
+**Fuera del MVP local:** backend institucional, autenticación con proveedor de identidad y notificaciones push y correo institucional.

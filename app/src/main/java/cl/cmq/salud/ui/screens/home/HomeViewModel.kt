@@ -47,7 +47,7 @@ class HomeViewModel(
                 documentosEnAlmacenamiento = repo.contarDocumentos()
             )
             _uiState.value = base.copy(
-                validacionesPendientes = if (base.puedeRevisar) repo.listarPendientes().size else 0,
+                validacionesPendientes = if (base.puedeRevisar) pendientesPermitidos(sesionActiva).size else 0,
                 misDocumentos = if (base.puedeRevisar) 0 else repo.buscarPorRut(sesionActiva.rut).size,
                 documentosPorVencer = documentosPorVencer(sesionActiva)
             )
@@ -60,26 +60,32 @@ class HomeViewModel(
         viewModelScope.launch {
             val estado = _uiState.value
             _uiState.value = estado.copy(
-                validacionesPendientes = if (estado.puedeRevisar) repo.listarPendientes().size else 0,
+                validacionesPendientes = if (estado.puedeRevisar) pendientesPermitidos(sesionActiva).size else 0,
                 documentosEnAlmacenamiento = repo.contarDocumentos(),
-                misDocumentos = if (estado.puedeRevisar) 0 else repo.buscarPorRut(sesionActiva.rut).size
+                misDocumentos = if (estado.puedeRevisar) 0 else repo.buscarPorRut(sesionActiva.rut).size,
+                documentosPorVencer = documentosPorVencer(sesionActiva)
             )
         }
     }
 
-    /**
-     * Documentos del expediente propio que están por vencer. El enum VENCIDO
-     * existe en el modelo, pero su cálculo contra la fecha de hoy es deuda
-     * conocida (RF-23); aqui se cuenta lo que la jefatura marcó como pendiente
-     * de decisión para que el aviso no sea un número inventado.
-     */
+    /** Documentos del expediente propio que vencen dentro de los próximos 15 días. */
     private suspend fun documentosPorVencer(sesionActiva: SesionActual): Int {
         val propios = repo.buscarPorRut(sesionActiva.rut)
+        val hoy = java.time.LocalDate.now()
+        val limite = hoy.plusDays(15)
         return propios.count {
-            it.estado == EstadoDocumento.PENDIENTE ||
-                it.estado == EstadoDocumento.PENDIENTE_CORRECCION
+            val vencimiento = it.fechaVencimiento?.let { fecha ->
+                runCatching { java.time.LocalDate.parse(fecha) }.getOrNull()
+            }
+            it.estado != EstadoDocumento.VENCIDO && vencimiento != null &&
+                !vencimiento.isBefore(hoy) && !vencimiento.isAfter(limite)
         }
     }
+
+    private suspend fun pendientesPermitidos(sesionActiva: SesionActual) =
+        if (sesionActiva.perfil == cl.cmq.salud.domain.model.Perfil.JEF) {
+            sesionActiva.centroAsignado?.let { repo.listarPendientesPorCentro(it) }.orEmpty()
+        } else repo.listarPendientes()
 
     /** Solicita el cierre de sesión: Home reacciona navegando al login. */
     fun cerrarSesion() {

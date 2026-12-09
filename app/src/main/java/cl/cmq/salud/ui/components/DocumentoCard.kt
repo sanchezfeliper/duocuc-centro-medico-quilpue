@@ -80,7 +80,16 @@ fun DocumentoCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Cargado por ${documento.usuarioCarga}",
+                    text = buildString {
+                        append("Cargado por ${documento.usuarioCarga}")
+                        if (documento.numeroVersion > 1) append(" · Versión ${documento.numeroVersion}")
+                        if (!documento.esVersionVigente) append(
+                            if (documento.estado == cl.cmq.salud.domain.model.EstadoDocumento.PENDIENTE ||
+                                documento.estado == cl.cmq.salud.domain.model.EstadoDocumento.PENDIENTE_CORRECCION
+                            ) " · Pendiente de revisión" else " · Histórica"
+                        )
+                        if (documento.archivado) append(" · Archivado")
+                    },
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = Grey,
                     maxLines = 1,

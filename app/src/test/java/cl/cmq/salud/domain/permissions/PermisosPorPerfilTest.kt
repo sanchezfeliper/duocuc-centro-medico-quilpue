@@ -19,26 +19,62 @@ class PermisosPorPerfilTest {
     private val rutFuncionario = "18.765.432-7"
     private val rutOtro = "12.345.678-9"
 
+    @Test
+    fun `licencias medicas solo son visibles para RRHH`() {
+        assertTrue(PermisosPorPerfil.puedeVerDocumento(
+            Perfil.RRHH, rutFuncionario, rutOtro, "CESFAM Quilpué", "CESFAM Quilpué", "Licencia médica"
+        ))
+        listOf(Perfil.FUN, Perfil.ADM, Perfil.JEF, Perfil.SYS, Perfil.TIC, Perfil.SUP).forEach { perfil ->
+            assertFalse("$perfil no debe ver licencias", PermisosPorPerfil.puedeVerDocumento(
+                perfil, rutFuncionario, rutFuncionario, "CESFAM Quilpué", "CESFAM Quilpué", "Licencia médica"
+            ))
+        }
+    }
+
+    @Test
+    fun `jefatura y administrativo solo ven documentos no sensibles de su centro`() {
+        assertTrue(PermisosPorPerfil.puedeVerDocumento(
+            Perfil.JEF, rutOtro, rutFuncionario, "CESFAM Quilpué", "CESFAM Quilpué", "Contrato de trabajo"
+        ))
+        assertFalse(PermisosPorPerfil.puedeVerDocumento(
+            Perfil.JEF, rutOtro, rutFuncionario, "CESFAM Belloto", "CESFAM Quilpué", "Contrato de trabajo"
+        ))
+        assertFalse(PermisosPorPerfil.puedeVerDocumento(
+            Perfil.ADM, rutOtro, rutFuncionario, "CESFAM Quilpué", "CESFAM Quilpué", "Licencia médica"
+        ))
+    }
+
+    @Test
+    fun `SYS administra plataforma pero no ve contenido documental`() {
+        assertFalse(PermisosPorPerfil.puedeVerDocumento(
+            Perfil.SYS, rutFuncionario, rutOtro, "CESFAM Quilpué", "CESFAM Quilpué", "Contrato de trabajo"
+        ))
+    }
+
     // ------------------------------------------------------------------
     // Validación (RF-15 a RF-17)
     // ------------------------------------------------------------------
 
     @Test
-    fun `solo administracion puede validar documentos`() {
-        assertTrue(PermisosPorPerfil.puedeValidar(Perfil.ADM))
+    fun `solo jefatura y RRHH pueden validar documentos`() {
+        assertTrue(PermisosPorPerfil.puedeValidar(Perfil.JEF))
+        assertTrue(PermisosPorPerfil.puedeValidar(Perfil.RRHH))
+        assertFalse(PermisosPorPerfil.puedeValidar(Perfil.ADM))
         assertFalse(PermisosPorPerfil.puedeValidar(Perfil.FUN))
     }
 
     @Test
-    fun `los perfiles fuera del MVP no validan`() {
-        listOf(Perfil.JEF, Perfil.RRHH, Perfil.SYS, Perfil.TIC).forEach { perfil ->
-            assertFalse("$perfil no debería validar en el MVP", PermisosPorPerfil.puedeValidar(perfil))
+    fun `jefatura y RRHH revisan solicitudes, roles tecnicos no`() {
+        assertTrue(PermisosPorPerfil.puedeValidar(Perfil.JEF))
+        assertTrue(PermisosPorPerfil.puedeValidar(Perfil.RRHH))
+        listOf(Perfil.FUN, Perfil.ADM, Perfil.SYS, Perfil.TIC, Perfil.SUP).forEach { perfil ->
+            assertFalse("$perfil no decide solicitudes", PermisosPorPerfil.puedeValidar(perfil))
         }
     }
 
     @Test
     fun `ver revision equivale a poder validar`() {
-        assertTrue(PermisosPorPerfil.veRevision(Perfil.ADM))
+        assertTrue(PermisosPorPerfil.veRevision(Perfil.JEF))
         assertFalse(PermisosPorPerfil.veRevision(Perfil.FUN))
     }
 
@@ -141,8 +177,8 @@ class PermisosPorPerfilTest {
     }
 
     @Test
-    fun `los perfiles fuera del MVP no editan ni eliminan`() {
-        listOf(Perfil.JEF, Perfil.RRHH, Perfil.SYS, Perfil.TIC).forEach { perfil ->
+    fun `solo ADM y RRHH tienen permiso base de edicion documental`() {
+        listOf(Perfil.JEF, Perfil.SYS, Perfil.TIC, Perfil.SUP).forEach { perfil ->
             assertFalse(
                 "$perfil no debería editar en el MVP",
                 PermisosPorPerfil.puedeEditarDocumento(perfil, EstadoDocumento.PENDIENTE, rutOtro, rutOtro)
@@ -155,9 +191,11 @@ class PermisosPorPerfilTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `nadie ve la bitacora en el MVP`() {
-        Perfil.entries.forEach { perfil ->
-            assertFalse("$perfil no debería ver la bitácora en el MVP", PermisosPorPerfil.veBitacora(perfil))
+    fun `solo SYS y TIC consultan auditoria`() {
+        assertTrue(PermisosPorPerfil.veBitacora(Perfil.SYS))
+        assertTrue(PermisosPorPerfil.veBitacora(Perfil.TIC))
+        Perfil.entries.filterNot { it == Perfil.SYS || it == Perfil.TIC }.forEach { perfil ->
+            assertFalse("$perfil no debe ver la bitácora", PermisosPorPerfil.veBitacora(perfil))
         }
     }
 

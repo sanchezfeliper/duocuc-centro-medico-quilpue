@@ -20,9 +20,9 @@ import java.time.LocalDate
 
 class CargaViewModel(
     private val repo: DocumentRepository = AppContainer.documentRepository,
-    // Semana 10: si viene un ID, el formulario opera en modo edición sobre ese
-    // documento existente; si es null, crea uno nuevo (comportamiento original).
+    // Si viene un ID, el formulario edita o corrige ese documento según el modo.
     private val idDocumentoEdicion: Int? = null,
+    private val modoCorreccion: Boolean = false,
     // Separación de perfiles: la sesión decide si el RUT es editable. El
     // funcionario carga siempre para sí mismo (RF-08: el formulario fija su RUT);
     // administración puede asociar el documento a cualquier funcionario.
@@ -37,6 +37,7 @@ class CargaViewModel(
         CargaUiState(
             idDocumentoEnEdicion = idDocumentoEdicion,
             isEditando = idDocumentoEdicion != null,
+            esCorreccion = modoCorreccion,
             // El funcionario parte con su RUT ya puesto y bloqueado.
             rutFijo = rutFijo,
             rut = if (rutFijo) sesion?.rut.orEmpty() else ""
@@ -45,10 +46,34 @@ class CargaViewModel(
     val uiState: StateFlow<CargaUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            val catalogo = AppContainer.tipoDocumentoRepository.listarActivos()
+            if (catalogo.isNotEmpty()) {
+                _uiState.update { state ->
+                    val nombres = catalogo.map { it.nombre }
+                    state.copy(
+                        tiposDisponibles = nombres,
+                        tipoSeleccionado = state.tipoSeleccionado.takeIf { it in nombres } ?: nombres.first(),
+                        diasVigenciaPorTipo = catalogo.mapNotNull { tipo ->
+                            tipo.diasVigencia?.let { tipo.nombre to it }
+                        }.toMap()
+                    )
+                }
+            }
+        }
         // Precarga los datos del documento a editar en el formulario.
         idDocumentoEdicion?.let { id ->
             viewModelScope.launch {
-                repo.buscarPorId(id)?.let { doc -> precargar(doc) }
+                val documento = repo.buscarPorId(id)
+                when {
+                    documento == null -> _uiState.update {
+                        it.copy(generalError = "No se encontró el documento #$id.")
+                    }
+                    !puedeEditarEnAlcance(documento) -> _uiState.update {
+                        it.copy(generalError = "Tu perfil no puede modificar este documento.")
+                    }
+                    else -> precargar(documento)
+                }
             }
         }
     }
@@ -71,11 +96,12 @@ class CargaViewModel(
          */
         fun factory(
             idDocumento: Int,
+            modoCorreccion: Boolean = false,
             repo: DocumentRepository = AppContainer.documentRepository
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                CargaViewModel(repo, idDocumento) as T
+                CargaViewModel(repo, idDocumento, modoCorreccion) as T
         }
     }
 
@@ -109,6 +135,12 @@ class CargaViewModel(
     fun onDescripcionChange(value: String) {
         val error = if (value.isBlank()) null else validarDescripcion(value)
         _uiState.update { it.copy(descripcion = value, descripcionError = error, generalError = null) }
+    }
+
+    fun onFechaVencimientoChange(value: String) {
+        val error = if (value.isBlank() || runCatching { LocalDate.parse(value) }.isSuccess) null
+        else "Use el formato AAAA-MM-DD, por ejemplo 2027-12-31."
+        _uiState.update { it.copy(fechaVencimiento = value, fechaVencimientoError = error) }
     }
 
     fun onOrigenChange(value: OrigenDocumento) {
@@ -193,7 +225,7 @@ class CargaViewModel(
      * del sistema. Valida la extensión y, si no es aceptable, deja un error
      * que el Composable comunica de inmediato.
      */
-    fun onFileSelected(uriString: String, nombre: String, mimeType: String?) {
+    fun onFileSelected(uriString: String, nombre: String, mimeType: String?, hash: String? = null) {
         val extension = nombre.substringAfterLast('.', "").lowercase()
         val esValido = extension in listOf("pdf", "jpg", "jpeg", "png")
 
@@ -211,6 +243,7 @@ class CargaViewModel(
                 fileUri = uriString,
                 fileNombre = nombre,
                 fileMimeType = mimeType,
+                fileHash = hash,
                 // El nombre del archivo pasa a ser el del archivo seleccionado
                 nombreArchivo = nombre,
                 nombreArchivoError = null,
@@ -228,6 +261,7 @@ class CargaViewModel(
                 fileUri = null,
                 fileNombre = null,
                 fileMimeType = null,
+                fileHash = null,
                 digitalError = null,
                 nombreArchivo = nombre
             )
@@ -275,12 +309,13 @@ class CargaViewModel(
         _uiState.update {
             it.copy(
                 rut = doc.rutFuncionario,
-                // El campo de la UI es la CATEGORÍA del documento (catálogo RN-08),
-                // mientras que Documento.tipo guarda el FORMATO de archivo (PDF/JPG).
-                // La categoría se recupera del nombre/descripción del registro.
-                tipoSeleccionado = tipoCatalogoDesde(doc.nombreArchivo, doc.descripcion),
+                // Documento.categoriaDocumento conserva la categoría; el nombre y
+                // la descripción solo sirven de compatibilidad para datos antiguos.
+                tipoSeleccionado = doc.categoriaDocumento
+                    ?: tipoCatalogoDesde(doc.nombreArchivo, doc.descripcion),
                 nombreArchivo = doc.nombreArchivo,
                 descripcion = doc.descripcion.orEmpty(),
+                fechaVencimiento = doc.fechaVencimiento.orEmpty(),
                 origen = if (esCamara) OrigenDocumento.CAMARA else OrigenDocumento.DIGITAL,
                 requiereValidacionUrgente = doc.estado == EstadoDocumento.PENDIENTE,
                 fotoRuta = if (esCamara) ruta else null,
@@ -294,11 +329,33 @@ class CargaViewModel(
         }
     }
 
+    private suspend fun puedeEditarEnAlcance(documento: Documento): Boolean {
+        val actual = sesion ?: return false
+        val perfilPermitido = if (modoCorreccion) {
+            actual.perfil == cl.cmq.salud.domain.model.Perfil.FUN
+        } else {
+            actual.perfil in setOf(
+                cl.cmq.salud.domain.model.Perfil.ADM,
+                cl.cmq.salud.domain.model.Perfil.RRHH
+            )
+        }
+        if (!perfilPermitido || !PermisosPorPerfil.puedeEditarDocumento(
+                perfil = actual.perfil,
+                estado = documento.estado,
+                rutDocumento = documento.rutFuncionario,
+                rutSesion = actual.rut
+            )
+        ) return false
+
+        if (actual.perfil != cl.cmq.salud.domain.model.Perfil.ADM) return true
+        val centroFuncionario = repo.buscarFuncionario(documento.rutFuncionario)?.centroSalud
+        return actual.centroAsignado != null && centroFuncionario == actual.centroAsignado
+    }
+
     /**
-     * Semana 10: reconstruye la categoría del catálogo a partir del nombre de
-     * archivo y la descripción del registro, ya que la base guarda el formato
-     * (PDF/JPG) en `tipo` y no la categoría. Si nada coincide, deja el catálogo
-     * en su valor por defecto para que el usuario lo confirme al guardar.
+     * Compatibilidad para filas anteriores a la persistencia de categoría:
+     * intenta inferirla del nombre y la descripción; si no coincide, usa la
+     * categoría predeterminada del catálogo para que el usuario la confirme.
      */
     private fun tipoCatalogoDesde(nombre: String, descripcion: String?): String {
         val texto = "$nombre ${descripcion.orEmpty()}".lowercase()
@@ -345,6 +402,13 @@ class CargaViewModel(
      */
     fun guardarDocumento() {
         val state = _uiState.value
+        val perfilActivo = sesion?.perfil
+        if (perfilActivo == null || !PermisosPorPerfil.puedeCargarDocumentos(perfilActivo)) {
+            _uiState.update {
+                it.copy(generalError = "Tu perfil no tiene permiso para cargar documentos.")
+            }
+            return
+        }
 
         val rutErr = validarRut(state.rut)
         val tipoErr = validarTipo(state.tipoSeleccionado)
@@ -368,7 +432,8 @@ class CargaViewModel(
             null
         }
 
-        val errores = listOfNotNull(rutErr, tipoErr, nombreErr, descErr, fotoErr, digitalErr, autErr)
+        val vencimientoErr = state.fechaVencimientoError
+        val errores = listOfNotNull(rutErr, tipoErr, nombreErr, descErr, fotoErr, digitalErr, autErr, vencimientoErr)
         if (errores.isNotEmpty()) {
             // Meta 4: respuesta visible garantizada en tres niveles: Snackbar
             // (evento único), banner con el resumen y errores por campo.
@@ -377,6 +442,7 @@ class CargaViewModel(
                 if (tipoErr != null) add("Tipo de documento")
                 if (nombreErr != null) add("Nombre del archivo")
                 if (descErr != null) add("Descripción / Observaciones")
+                if (vencimientoErr != null) add("Fecha de vencimiento")
                 if (fotoErr != null) add("Fotografía del documento")
                 if (digitalErr != null) add("Archivo digital")
                 if (autErr != null) add("Declaración de autenticidad")
@@ -387,6 +453,7 @@ class CargaViewModel(
                     tipoError = tipoErr,
                     nombreArchivoError = nombreErr,
                     descripcionError = descErr,
+                    fechaVencimientoError = vencimientoErr,
                     fotoError = fotoErr,
                     digitalError = digitalErr,
                     autenticidadError = autErr,
@@ -409,32 +476,47 @@ class CargaViewModel(
                 "jpg", "jpeg" -> "JPG"
                 else -> "Archivo"
             }
-            val estadoInicial = if (state.requiereValidacionUrgente) {
-                EstadoDocumento.PENDIENTE
-            } else {
-                EstadoDocumento.VIGENTE
-            }
+            val estadoInicial = EstadoDocumento.PENDIENTE
 
             val nuevoDoc = Documento(
                 idDocumento = 0, // El repositorio asignará el ID correlativo
                 idFuncionario = 0, // El repositorio lo resuelve a partir del RUT ingresado
                 rutFuncionario = state.rut.trim(), // Meta 6: el RUT del formulario asocia el documento
                 tipo = tipoFormato,
+                categoriaDocumento = state.tipoSeleccionado,
                 nombreArchivo = state.nombreArchivo.trim(),
                 estado = estadoInicial,
                 fechaCarga = LocalDate.now().toString(),
                 // El responsable de la carga sale de la sesión (RN-08), no de un literal.
                 usuarioCarga = sesion?.let { "${it.nombreCompleto} (${it.perfil.nombre})" } ?: "Sistema",
                 descripcion = state.descripcion.trim(),
+                fechaVencimiento = state.fechaVencimiento.trim().ifBlank {
+                    state.diasVigenciaPorTipo[state.tipoSeleccionado]
+                        ?.let { LocalDate.now().plusDays(it.toLong()).toString() }
+                },
                 // Semana 9.3 (RF-09/RF-11): la captura viaja con el documento
                 hashArchivo = state.fotoHash,
                 // RF-07: el archivo digital seleccionado también viaja asociado (URI persistido)
                 rutaLocal = state.fotoRuta ?: state.fileUri?.toString()
             )
 
-            // Semana 10: en modo edición se conservan los datos de gestión del
-            // registro original (id, folio, estado, fecha y responsable de carga,
-            // comentario del revisor) y solo se actualizan los campos del formulario.
+            val documentoConHuella = nuevoDoc.copy(hashArchivo = state.fotoHash ?: state.fileHash)
+
+            if (sesion?.perfil == cl.cmq.salud.domain.model.Perfil.ADM && state.idDocumentoEnEdicion == null) {
+                val centroFuncionario = repo.buscarFuncionario(documentoConHuella.rutFuncionario)?.centroSalud
+                if (sesion.centroAsignado == null || centroFuncionario != sesion.centroAsignado) {
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            generalError = "Solo puedes registrar documentos de funcionarios del centro asignado a tu perfil."
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            // Las correcciones crean una versión pendiente; la edición de ADM/RRHH
+            // actualiza el folio existente y conserva su estado de revisión.
             val guardado: Documento? = if (state.idDocumentoEnEdicion != null) {
                 val original = repo.buscarPorId(state.idDocumentoEnEdicion)
                 if (original == null) {
@@ -447,19 +529,73 @@ class CargaViewModel(
                     }
                     return@launch
                 }
-                repo.actualizarDocumento(
-                    original.copy(
-                        tipo = tipoFormato,
-                        nombreArchivo = state.nombreArchivo.trim(),
-                        descripcion = state.descripcion.trim(),
-                        // El RUT puede cambiar el funcionario asociado
-                        rutFuncionario = state.rut.trim(),
-                        hashArchivo = state.fotoHash ?: original.hashArchivo,
-                        rutaLocal = state.fotoRuta ?: state.fileUri?.toString() ?: original.rutaLocal
+                if (!puedeEditarEnAlcance(original)) {
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            generalError = if (modoCorreccion) {
+                                "No tienes permiso para enviar una corrección de este documento."
+                            } else {
+                                "No tienes permiso para editar este documento."
+                            }
+                        )
+                    }
+                    return@launch
+                }
+                val resultado = if (modoCorreccion) {
+                    try {
+                        repo.guardarDocumento(
+                            documentoConHuella.copy(
+                                estado = EstadoDocumento.PENDIENTE,
+                                rutFuncionario = original.rutFuncionario,
+                                idFuncionario = original.idFuncionario,
+                                fechaVencimiento = original.fechaVencimiento,
+                                versionAnteriorId = original.idDocumento,
+                                numeroVersion = original.numeroVersion + 1,
+                                esVersionVigente = false
+                            ),
+                            actorRut = sesion?.rut ?: "Sistema"
+                        )
+                    } catch (error: DocumentRepository.DocumentoDuplicadoException) {
+                        _uiState.update {
+                            it.copy(isSubmitting = false, generalError = error.message)
+                        }
+                        return@launch
+                    }
+                } else {
+                    val actualizado = original.copy(
+                        tipo = documentoConHuella.tipo,
+                        categoriaDocumento = documentoConHuella.categoriaDocumento,
+                        nombreArchivo = documentoConHuella.nombreArchivo,
+                        descripcion = documentoConHuella.descripcion,
+                        fechaVencimiento = documentoConHuella.fechaVencimiento,
+                        hashArchivo = documentoConHuella.hashArchivo ?: original.hashArchivo,
+                        rutaLocal = documentoConHuella.rutaLocal ?: original.rutaLocal
                     )
-                )
+                    repo.actualizarDocumento(
+                        actualizado,
+                        actorRut = sesion?.rut ?: "Sistema"
+                    )
+                }
+                if (resultado == null) {
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            generalError = "No se pudo actualizar el documento #${original.idDocumento}."
+                        )
+                    }
+                    return@launch
+                }
+                resultado
             } else {
-                repo.guardarDocumento(nuevoDoc)
+                try {
+                    repo.guardarDocumento(documentoConHuella, actorRut = sesion?.rut ?: "Sistema")
+                } catch (error: DocumentRepository.DocumentoDuplicadoException) {
+                    _uiState.update {
+                        it.copy(isSubmitting = false, generalError = error.message)
+                    }
+                    return@launch
+                }
             }
 
             _uiState.update {
@@ -472,6 +608,7 @@ class CargaViewModel(
                     tipoError = null,
                     nombreArchivoError = null,
                     descripcionError = null,
+                    fechaVencimientoError = null,
                     fotoError = null,
                     digitalError = null,
                     autenticidadError = null,
@@ -503,7 +640,7 @@ class CargaViewModel(
     /** Validación de selección: el tipo debe pertenecer al catálogo institucional (RN-08). */
     private fun validarTipo(valor: String): String? {
         if (valor !in _uiState.value.tiposDisponibles) {
-            return "Seleccione un tipo de documento del catálogo institucional: Contrato, Certificado de capacitación, Licencia médica, Permiso administrativo o Anexo."
+            return "Seleccione un tipo documental activo del catálogo institucional."
         }
         return null
     }

@@ -25,7 +25,13 @@ data class Documento(
     val urlSharePoint: String? = null,         // referencia unica sin copias (RN-05, simulada)
     // Ruta privada relativa de una captura o URI content:// persistida de un
     // archivo digital. Puede ser null para registros históricos sin adjunto.
-    val rutaLocal: String? = null
+    val rutaLocal: String? = null,
+    /** Categoría del catálogo documental; `tipo` conserva el formato del archivo. */
+    val categoriaDocumento: String? = null,
+    val versionAnteriorId: Int? = null,
+    val numeroVersion: Int = 1,
+    val esVersionVigente: Boolean = true,
+    val archivado: Boolean = false
 )
 
 /**

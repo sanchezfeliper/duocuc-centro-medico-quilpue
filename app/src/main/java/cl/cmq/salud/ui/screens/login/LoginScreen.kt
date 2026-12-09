@@ -235,6 +235,11 @@ private fun CuentasDemoAyuda() {
 private fun pistaClave(perfil: Perfil): String = when (perfil) {
     Perfil.ADM -> "admin123"
     Perfil.FUN -> "funcionario123"
+    Perfil.RRHH -> "rrhh123"
+    Perfil.JEF -> "jefatura123"
+    Perfil.SYS -> "sistema123"
+    Perfil.TIC -> "seguridad123"
+    Perfil.SUP -> "supervisor123"
     else -> "—"
 }
 

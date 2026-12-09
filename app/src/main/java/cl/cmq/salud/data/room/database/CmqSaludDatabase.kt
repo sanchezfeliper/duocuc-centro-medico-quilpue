@@ -9,8 +9,21 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import cl.cmq.salud.data.local.SemillaDocumentos
 import cl.cmq.salud.data.room.dao.DocumentoDao
+import cl.cmq.salud.data.room.dao.RegistroDao
+import cl.cmq.salud.data.room.dao.CuentaDao
+import cl.cmq.salud.data.room.dao.TipoDocumentoDao
+import cl.cmq.salud.data.room.dao.SeguridadDao
+import cl.cmq.salud.data.room.entities.AuditoriaEntity
 import cl.cmq.salud.data.room.entities.DocumentoEntity
 import cl.cmq.salud.data.room.entities.FuncionarioEntity
+import cl.cmq.salud.data.room.entities.NotificacionEntity
+import cl.cmq.salud.data.room.entities.CuentaEntity
+import cl.cmq.salud.data.room.entities.IntentosAccesoEntity
+import cl.cmq.salud.data.room.entities.TipoDocumentoEntity
+import cl.cmq.salud.data.room.entities.AccesoExcepcionalEntity
+import cl.cmq.salud.data.room.entities.IncidenteEntity
+import cl.cmq.salud.data.room.entities.SolicitudCambioEntity
+import cl.cmq.salud.data.room.dao.SolicitudCambioDao
 
 /**
  * Base de datos local de Room (RNF-14).
@@ -28,13 +41,18 @@ import cl.cmq.salud.data.room.entities.FuncionarioEntity
  * para validar las migraciones en las pruebas.
  */
 @Database(
-    entities = [FuncionarioEntity::class, DocumentoEntity::class],
-    version = 3,
+    entities = [FuncionarioEntity::class, DocumentoEntity::class, AuditoriaEntity::class, NotificacionEntity::class, CuentaEntity::class, IntentosAccesoEntity::class, TipoDocumentoEntity::class, AccesoExcepcionalEntity::class, IncidenteEntity::class, SolicitudCambioEntity::class],
+    version = 10,
     exportSchema = true
 )
 abstract class CmqSaludDatabase : RoomDatabase() {
 
     abstract val documentoDao: DocumentoDao
+    abstract val registroDao: RegistroDao
+    abstract val cuentaDao: CuentaDao
+    abstract val tipoDocumentoDao: TipoDocumentoDao
+    abstract val seguridadDao: SeguridadDao
+    abstract val solicitudCambioDao: SolicitudCambioDao
 
     companion object {
 
@@ -57,6 +75,69 @@ abstract class CmqSaludDatabase : RoomDatabase() {
         private val MIGRACION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrarDesdeSqliteHeredado(db)
+            }
+        }
+
+        private val MIGRACION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `auditoria` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `actorRut` TEXT NOT NULL, `accion` TEXT NOT NULL, `recurso` TEXT NOT NULL, `idDocumento` INTEGER, `fechaEpoch` INTEGER NOT NULL, `detalle` TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auditoria_actorRut` ON `auditoria` (`actorRut`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auditoria_fechaEpoch` ON `auditoria` (`fechaEpoch`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `notificacion` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `destinatarioRut` TEXT NOT NULL, `idDocumento` INTEGER, `tipo` TEXT NOT NULL, `titulo` TEXT NOT NULL, `mensaje` TEXT NOT NULL, `fechaEpoch` INTEGER NOT NULL, `leida` INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notificacion_destinatarioRut` ON `notificacion` (`destinatarioRut`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notificacion_fechaEpoch` ON `notificacion` (`fechaEpoch`)")
+            }
+        }
+
+        private val MIGRACION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `cuenta` (`rut` TEXT NOT NULL, `nombreCompleto` TEXT NOT NULL, `correo` TEXT NOT NULL, `perfil` TEXT NOT NULL, `centroAsignado` TEXT, `tipoContrato` TEXT NOT NULL, `passwordHash` TEXT NOT NULL, `passwordSalt` TEXT NOT NULL, `activa` INTEGER NOT NULL, `fechaCreacion` INTEGER NOT NULL, PRIMARY KEY(`rut`))")
+            }
+        }
+
+        private val MIGRACION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `intentos_acceso` (`id` INTEGER NOT NULL, `fallos` INTEGER NOT NULL, `bloqueoHasta` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("INSERT OR IGNORE INTO `intentos_acceso` (`id`, `fallos`, `bloqueoHasta`) VALUES (1, 0, 0)")
+            }
+        }
+
+        private val MIGRACION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `tipo_documental` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `nombre` TEXT NOT NULL, `descripcion` TEXT NOT NULL, `diasVigencia` INTEGER, `requiereValidacion` INTEGER NOT NULL, `activo` INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tipo_documental_nombre` ON `tipo_documental` (`nombre`)")
+            }
+        }
+
+        private val MIGRACION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `acceso_excepcional` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `solicitanteRut` TEXT NOT NULL, `idDocumento` INTEGER NOT NULL, `justificacion` TEXT NOT NULL, `estado` TEXT NOT NULL, `fechaSolicitud` INTEGER NOT NULL, `autorizadorRut` TEXT, `motivoDecision` TEXT, `fechaDecision` INTEGER, `venceEpoch` INTEGER)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_acceso_excepcional_solicitanteRut` ON `acceso_excepcional` (`solicitanteRut`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_acceso_excepcional_idDocumento` ON `acceso_excepcional` (`idDocumento`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_acceso_excepcional_estado` ON `acceso_excepcional` (`estado`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `incidente` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `reportadoPorRut` TEXT NOT NULL, `categoria` TEXT NOT NULL, `descripcion` TEXT NOT NULL, `severidad` TEXT NOT NULL, `estado` TEXT NOT NULL, `fechaCreacion` INTEGER NOT NULL, `fechaActualizacion` INTEGER NOT NULL, `notaResolucion` TEXT)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_incidente_estado` ON `incidente` (`estado`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_incidente_fechaCreacion` ON `incidente` (`fechaCreacion`)")
+            }
+        }
+
+        private val MIGRACION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `documento` ADD COLUMN `categoriaDocumento` TEXT")
+            }
+        }
+
+        private val MIGRACION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `documento` ADD COLUMN `versionAnteriorId` INTEGER")
+                db.execSQL("ALTER TABLE `documento` ADD COLUMN `numeroVersion` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `documento` ADD COLUMN `esVersionVigente` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `documento` ADD COLUMN `archivado` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `solicitud_cambio` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `solicitanteRut` TEXT NOT NULL, `rutFuncionario` TEXT NOT NULL, `campo` TEXT NOT NULL, `valorAnterior` TEXT, `valorPropuesto` TEXT NOT NULL, `justificacion` TEXT NOT NULL, `estado` TEXT NOT NULL, `fechaSolicitud` INTEGER NOT NULL, `revisorRut` TEXT, `observacion` TEXT, `fechaDecision` INTEGER)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_solicitud_cambio_solicitanteRut` ON `solicitud_cambio` (`solicitanteRut`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_solicitud_cambio_rutFuncionario` ON `solicitud_cambio` (`rutFuncionario`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_solicitud_cambio_estado` ON `solicitud_cambio` (`estado`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_solicitud_cambio_fechaSolicitud` ON `solicitud_cambio` (`fechaSolicitud`)")
             }
         }
 
@@ -180,7 +261,7 @@ abstract class CmqSaludDatabase : RoomDatabase() {
                     CmqSaludDatabase::class.java,
                     NOMBRE_BD
                 )
-                    .addMigrations(MIGRACION_1_3, MIGRACION_2_3)
+                    .addMigrations(MIGRACION_1_3, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5, MIGRACION_5_6, MIGRACION_6_7, MIGRACION_7_8, MIGRACION_8_9, MIGRACION_9_10)
                     .addCallback(object : RoomDatabase.Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             sembrar(db)
@@ -216,14 +297,14 @@ abstract class CmqSaludDatabase : RoomDatabase() {
                         (`idDocumento`, `rutFuncionario`, `rutCargador`, `tipoDocumento`,
                          `estado`, `fechaCarga`, `fechaModificacion`, `nombreArchivo`,
                          `uriLocal`, `hash`, `descripcion`, `fechaVencimiento`,
-                         `comentarioValidacion`, `urlSharePoint`)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""".trimIndent(),
+                         `comentarioValidacion`, `urlSharePoint`, `categoriaDocumento`)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""".trimIndent(),
                     arrayOf<Any?>(
                         d.idDocumento.toLong(), d.rutFuncionario, d.usuarioCarga, d.tipo,
                         d.estado.name, epochDeFecha(d.fechaCarga), epochDeFecha(d.fechaCarga),
                         d.nombreArchivo, d.rutaLocal, d.hashArchivo, d.descripcion,
                         d.fechaVencimiento?.let { epochDeFecha(it) },
-                        d.comentarioValidacion, d.urlSharePoint
+                        d.comentarioValidacion, d.urlSharePoint, d.categoriaDocumento
                     )
                 )
             }

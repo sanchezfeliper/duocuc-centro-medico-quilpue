@@ -36,6 +36,16 @@ class SqliteDocumentoLocalDataSource(
             funcionario.copy(idFuncionario = id.toInt())
         }
 
+    override suspend fun actualizarFuncionario(funcionario: Funcionario): Boolean = withContext(Dispatchers.IO) {
+        val filas = helper.writableDatabase.update(
+            TABLA_FUNCIONARIOS,
+            funcionario.toContentValues(conId = false),
+            "rut = ?",
+            arrayOf(funcionario.rut)
+        )
+        filas > 0
+    }
+
     override suspend fun buscarDocumentosPorRut(rut: String): List<Documento> =
         withContext(Dispatchers.IO) {
             helper.readableDatabase.query(

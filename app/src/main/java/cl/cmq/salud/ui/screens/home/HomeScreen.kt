@@ -20,6 +20,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +56,13 @@ fun HomeScreen(
     onNavigateExpediente: () -> Unit,
     onNavigateRevision: () -> Unit,
     onMainDestinationSelected: (Int) -> Unit = {},
+    onNavigateNotificaciones: () -> Unit = {},
+    onNavigateAuditoria: () -> Unit = {},
+    onNavigateCuentas: () -> Unit = {},
+    onNavigateTipos: () -> Unit = {},
+    onNavigateSeguridad: () -> Unit = {},
+    onNavigateReportes: () -> Unit = {},
+    onNavigateSolicitudes: () -> Unit = {},
     onCerrarSesion: () -> Unit
 ) {
     val state by vm.uiState.collectAsState()
@@ -119,6 +127,49 @@ fun HomeScreen(
                 centroSalud = state.centroSalud
             )
 
+            TextButton(onClick = onNavigateNotificaciones) {
+                Text("Ver notificaciones", color = Spruce)
+            }
+            TextButton(onClick = onNavigateSolicitudes) {
+                Text("Solicitudes de cambios y datos de contacto", color = Spruce)
+            }
+            if (state.perfil == cl.cmq.salud.domain.model.Perfil.SYS ||
+                state.perfil == cl.cmq.salud.domain.model.Perfil.TIC
+            ) {
+                TextButton(onClick = onNavigateAuditoria) {
+                    Text("Revisar bitácora de auditoría", color = Spruce)
+                }
+            }
+            if (state.perfil == cl.cmq.salud.domain.model.Perfil.SYS) {
+                TextButton(onClick = onNavigateCuentas) {
+                    Text("Administrar cuentas", color = Spruce)
+                }
+                TextButton(onClick = onNavigateTipos) {
+                    Text("Configurar tipos documentales", color = Spruce)
+                }
+            }
+            if (state.perfil in setOf(
+                    cl.cmq.salud.domain.model.Perfil.SYS,
+                    cl.cmq.salud.domain.model.Perfil.TIC,
+                    cl.cmq.salud.domain.model.Perfil.SUP
+                )
+            ) {
+                TextButton(onClick = onNavigateSeguridad) {
+                    Text("Seguridad, incidentes y acceso excepcional", color = Spruce)
+                }
+            }
+            if (state.perfil in setOf(
+                    cl.cmq.salud.domain.model.Perfil.ADM,
+                    cl.cmq.salud.domain.model.Perfil.JEF,
+                    cl.cmq.salud.domain.model.Perfil.RRHH,
+                    cl.cmq.salud.domain.model.Perfil.SUP
+                )
+            ) {
+                TextButton(onClick = onNavigateReportes) {
+                    Text("Ver reportes", color = Spruce)
+                }
+            }
+
             // Administración ve la bandeja de revisión (RF-15); el funcionario
             // ve el estado de su propio expediente (mínimo privilegio).
             if (state.puedeRevisar) {
@@ -148,9 +199,9 @@ fun HomeScreen(
                     }
                 } else {
                     if (state.documentosPorVencer == 1) {
-                        "Tienes 1 documento en revisión o con corrección solicitada."
+                        "Tienes 1 documento que vence dentro de 15 días."
                     } else {
-                        "Tienes ${state.documentosPorVencer} documentos en revisión o con corrección solicitada."
+                        "Tienes ${state.documentosPorVencer} documentos que vencen dentro de 15 días."
                     }
                 }
                 AlertCard(text = vencimiento)

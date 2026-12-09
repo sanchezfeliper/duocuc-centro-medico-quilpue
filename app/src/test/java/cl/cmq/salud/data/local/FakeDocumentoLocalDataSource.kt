@@ -30,6 +30,13 @@ class FakeDocumentoLocalDataSource : DocumentoLocalDataSource {
         return nuevo
     }
 
+    override suspend fun actualizarFuncionario(funcionario: Funcionario): Boolean {
+        val indice = funcionarios.indexOfFirst { it.rut == funcionario.rut }
+        if (indice < 0) return false
+        funcionarios[indice] = funcionario
+        return true
+    }
+
     override suspend fun buscarDocumentosPorRut(rut: String): List<Documento> =
         documentos.filter { it.rutFuncionario == rut.trim() }.sortedByDescending { it.idDocumento }
 

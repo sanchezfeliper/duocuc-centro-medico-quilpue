@@ -55,18 +55,48 @@ class LoginViewModel(
         }
         _uiState.update { it.copy(isAuthenticating = true, errorMessage = null) }
         viewModelScope.launch {
+            if (AppContainer.cuentaRepository.accesoBloqueado()) {
+                _uiState.update {
+                    it.copy(isAuthenticating = false, errorMessage = "Acceso bloqueado temporalmente por seguridad. Inténtalo en unos minutos.")
+                }
+                return@launch
+            }
             delay(800) // Simulación de autenticación (datos ficticios)
-            val sesion = catalogo.resolver(state.rut, state.password)
+            val sesion = AppContainer.cuentaRepository.autenticar(
+                state.rut,
+                state.password,
+                catalogo::resolver
+            )
             if (sesion == null) {
+                val bloqueado = AppContainer.cuentaRepository.registrarFalloAcceso()
+                runCatching {
+                    AppContainer.documentRepository.registrarAuditoria(
+                        actorRut = state.rut.trim(),
+                        accion = "LOGIN_FALLIDO",
+                        recurso = "SESION",
+                        detalle = "Intento fallido de inicio de sesión"
+                    )
+                }
                 // Formato correcto pero sin cuenta que coincida: no se abre sesión.
                 _uiState.update {
                     it.copy(
                         isAuthenticating = false,
-                        errorMessage = "Credenciales incorrectas. Verifica tu RUT y contraseña."
+                        errorMessage = if (bloqueado) {
+                            "Se alcanzaron 5 intentos fallidos. El acceso queda bloqueado por 5 minutos."
+                        } else {
+                            "Credenciales incorrectas. Verifica tu RUT y contraseña."
+                        }
                     )
                 }
                 return@launch
             }
+            AppContainer.cuentaRepository.limpiarFallosAcceso()
+            AppContainer.documentRepository.registrarAuditoria(
+                actorRut = sesion.rut,
+                accion = "LOGIN",
+                recurso = "SESION",
+                detalle = "Inicio de sesión"
+            )
             abrirSesion(sesion)
             _uiState.update {
                 it.copy(isAuthenticating = false, isAuthenticated = true)

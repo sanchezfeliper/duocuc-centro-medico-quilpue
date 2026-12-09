@@ -30,6 +30,15 @@ interface DocumentoDao {
     @Query("SELECT * FROM documento WHERE rutFuncionario = :rut ORDER BY fechaCarga DESC, idDocumento DESC")
     suspend fun getDocumentosPorRut(rut: String): List<DocumentoEntity>
 
+    @Query("SELECT * FROM documento ORDER BY fechaCarga DESC, idDocumento DESC")
+    suspend fun getTodosLosDocumentos(): List<DocumentoEntity>
+
+    @Query("SELECT d.* FROM documento AS d INNER JOIN funcionario AS f ON f.rut = d.rutFuncionario WHERE f.centroSalud = :centro ORDER BY d.fechaCarga DESC, d.idDocumento DESC")
+    suspend fun getDocumentosPorCentro(centro: String): List<DocumentoEntity>
+
+    @Query("SELECT d.* FROM documento AS d INNER JOIN funcionario AS f ON f.rut = d.rutFuncionario WHERE f.centroSalud = :centro AND d.archivado = 0 AND d.estado IN ('PENDIENTE', 'PENDIENTE_CORRECCION') ORDER BY d.fechaCarga DESC, d.idDocumento DESC")
+    suspend fun getPendientesPorCentro(centro: String): List<DocumentoEntity>
+
     @Query("SELECT * FROM documento WHERE rutCargador = :rut ORDER BY fechaCarga DESC, idDocumento DESC")
     suspend fun getDocumentosPorCargador(rut: String): List<DocumentoEntity>
 
@@ -39,14 +48,26 @@ interface DocumentoDao {
     @Query("SELECT * FROM documento WHERE idDocumento = :idDocumento")
     suspend fun getDocumentoById(idDocumento: Long): DocumentoEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM documento WHERE rutFuncionario = :rut AND (categoriaDocumento = :categoria OR categoriaDocumento IS NULL) AND hash = :hash)")
+    suspend fun existeDuplicado(rut: String, categoria: String, hash: String): Boolean
+
     @Query("SELECT COUNT(*) FROM documento")
     suspend fun contarDocumentos(): Int
+
+    @Query("UPDATE documento SET estado = 'VENCIDO' WHERE esVersionVigente = 1 AND archivado = 0 AND fechaVencimiento IS NOT NULL AND fechaVencimiento > 0 AND fechaVencimiento < :ahora AND estado IN ('VIGENTE', 'APROBADO')")
+    suspend fun marcarVencidos(ahora: Long): Int
+
+    @Query("SELECT * FROM documento WHERE esVersionVigente = 1 AND archivado = 0 AND fechaVencimiento >= :desde AND fechaVencimiento < :hasta AND estado IN ('VIGENTE', 'APROBADO')")
+    suspend fun listarPorVencer(desde: Long, hasta: Long): List<DocumentoEntity>
 
     @Query("SELECT * FROM funcionario WHERE rut = :rut")
     suspend fun getFuncionarioByRut(rut: String): FuncionarioEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarFuncionario(funcionario: FuncionarioEntity)
+
+    @Update
+    suspend fun actualizarFuncionario(funcionario: FuncionarioEntity): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertar(documento: DocumentoEntity): Long

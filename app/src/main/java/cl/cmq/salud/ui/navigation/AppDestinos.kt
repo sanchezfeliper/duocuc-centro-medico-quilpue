@@ -12,6 +12,13 @@ sealed class AppDestinos(val route: String) {
 
     /** P05 Perfil: datos de la persona logueada (distinta del historial de documentos). */
     object Perfil : AppDestinos("perfil")
+    object Notificaciones : AppDestinos("notificaciones")
+    object Auditoria : AppDestinos("auditoria")
+    object Cuentas : AppDestinos("cuentas")
+    object Reportes : AppDestinos("reportes")
+    object Tipos : AppDestinos("tipos")
+    object Seguridad : AppDestinos("seguridad")
+    object Solicitudes : AppDestinos("solicitudes")
 
     object Expediente : AppDestinos("expediente")
     object Carga : AppDestinos("carga")
@@ -28,6 +35,12 @@ sealed class AppDestinos(val route: String) {
      */
     object EditarCarga : AppDestinos("carga/editar/{idDocumento}") {
         fun crearRuta(idDocumento: Int): String = "carga/editar/$idDocumento"
+        const val ARG_ID = "idDocumento"
+    }
+
+    /** Envío de una corrección como una nueva versión pendiente de revisión. */
+    object CorregirCarga : AppDestinos("carga/corregir/{idDocumento}") {
+        fun crearRuta(idDocumento: Int): String = "carga/corregir/$idDocumento"
         const val ARG_ID = "idDocumento"
     }
 }

@@ -75,7 +75,7 @@ Las tres piezas que Room pide son **equivalentes uno a uno** con las que ya exis
 ### Detalle de diseño (modo edición)
 - **Se conserva la identidad del registro:** en edición se mantienen `idDocumento` (folio), `estado`, `fechaCarga`, `usuarioCarga` y el comentario del revisor; solo se actualizan los campos del formulario. Así editar no "reinicia" el ciclo de vida del documento.
 - **La validación se reutiliza:** el modo edición pasa por las mismas reglas que el alta (RUT Módulo 11, extensión de archivo, descripción, autenticidad). No hay una segunda ruta de validación que mantener.
-- **La categoría se reconstruye:** el campo de UI "Tipo de documento" es la **categoría** del catálogo (RN-08), mientras que `Documento.tipo` guarda el **formato** (PDF/JPG). Al precargar, la categoría se deduce del nombre/descripción del registro.
+- **La categoría se conserva:** el campo de UI "Tipo de documento" se guarda en `Documento.categoriaDocumento`, mientras que `Documento.tipo` conserva el **formato** (PDF/JPG). En registros anteriores sin categoría, el formulario usa el nombre/descripción como ayuda de compatibilidad.
 - **Delete con confirmación:** el borrado nunca ocurre en un solo toque; siempre pasa por un diálogo explícito (el dato vive en el dispositivo y no es recuperable en el MVP).
 
 ---

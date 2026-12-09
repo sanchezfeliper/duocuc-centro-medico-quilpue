@@ -30,5 +30,6 @@ enum class Perfil(val codigo: String, val nombre: String) {
     JEF("JEF", "Jefatura de centro de salud"),
     RRHH("RRHH", "Recursos Humanos"),
     SYS("SYS", "Administrador del sistema"),
-    TIC("TIC", "TI y Ciberseguridad")
+    TIC("TIC", "TI y Ciberseguridad"),
+    SUP("SUP", "Supervisor institucional")
 }
