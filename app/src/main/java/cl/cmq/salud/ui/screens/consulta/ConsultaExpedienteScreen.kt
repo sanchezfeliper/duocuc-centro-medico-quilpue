@@ -215,6 +215,33 @@ fun ConsultaExpedienteScreen(
                 )
             }
 
+            if (state.apiDemoConsultando || state.apiDemoConsultada || state.errorApiDemo != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = SoftSage)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Respuesta API de demo", color = Spruce, fontWeight = FontWeight.SemiBold)
+                        Text("GET /v1/documents · datos del servidor", color = Grey, style = MaterialTheme.typography.bodySmall)
+                        if (state.apiDemoConsultando) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(color = Blue, modifier = Modifier.height(20.dp))
+                                Text("Consultando servidor…", color = Grey)
+                            }
+                        }
+                        state.errorApiDemo?.let { Text(it, color = Red) }
+                        if (state.apiDemoConsultada && state.documentosApiDemo.isEmpty()) {
+                            Text("El servidor respondió sin documentos.", color = Grey)
+                        }
+                        state.documentosApiDemo.forEach { documento ->
+                            Text("${documento.nombreArchivo} · ${documento.tipo} · ${documento.estado}", color = Spruce)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             when {
                 state.isBuscando -> Box(
                     modifier = Modifier.fillMaxWidth().weight(1f),
