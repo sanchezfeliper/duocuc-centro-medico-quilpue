@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: cmq
+      POSTGRES_USER: cmq
+      POSTGRES_PASSWORD: ${CMQ_DB_PASSWORD:?Set CMQ_DB_PASSWORD in the environment}
+    ports:
+      - "5432:5432"
+    volumes:
+      - cmq-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cmq -d cmq"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/cmq
+      SPRING_DATASOURCE_USERNAME: cmq
+      SPRING_DATASOURCE_PASSWORD: ${CMQ_DB_PASSWORD:?Set CMQ_DB_PASSWORD in the environment}
+      CMQ_JWT_SECRET_BASE64: ${CMQ_JWT_SECRET_BASE64:?Set CMQ_JWT_SECRET_BASE64 in the environment}
+      CMQ_GCS_BUCKET: ${CMQ_GCS_BUCKET:-}
+      CMQ_LOCAL_FILES_DIR: /data/files
+      SPRING_PROFILES_ACTIVE: local
+      CMQ_BOOTSTRAP_SYS_RUT: ${CMQ_BOOTSTRAP_SYS_RUT:-17.444.555-6}
+      CMQ_BOOTSTRAP_SYS_PASSWORD: ${CMQ_BOOTSTRAP_SYS_PASSWORD:?Set CMQ_BOOTSTRAP_SYS_PASSWORD in the environment}
+    ports:
+      - "8080:8080"
+    volumes:
+      - cmq-files:/data/files
+
+volumes:
+  cmq-postgres:
+  cmq-files:
