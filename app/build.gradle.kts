@@ -47,11 +47,15 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "CMQ_API_BASE_URL", "\"$escapedCmqApiBaseUrl\"")
+        buildConfigField("String", "CMQ_API_BASE_URL", "\"\"")
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "CMQ_API_BASE_URL", "\"$escapedCmqApiBaseUrl\"")
+        }
         release {
+            buildConfigField("String", "CMQ_API_BASE_URL", "\"\"")
             optimization {
                 enable = false
             }
@@ -91,10 +95,11 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
-    // Retrofit transport is configured but remains disabled until the CMQ API contract exists.
+    // Retrofit se usa solo en la pantalla aislada de API demo hasta aprobar contrato CMQ.
     implementation(libs.retrofit.core)
     implementation(libs.retrofit.converter.gson)
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     // Meta 8: pruebas de ViewModels con corrutinas (Dispatchers.Main simulado)
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     // Pruebas de la capa Room sobre SQLite en memoria (JVM con Robolectric no incluido:
@@ -108,3 +113,4 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
