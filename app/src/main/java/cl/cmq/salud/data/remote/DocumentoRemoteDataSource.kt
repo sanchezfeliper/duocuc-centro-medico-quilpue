@@ -16,5 +16,6 @@ sealed interface RemoteResult<out T> {
     data class Success<T>(val value: T) : RemoteResult<T>
     data class HttpFailure(val statusCode: Int) : RemoteResult<Nothing>
     data object TransportFailure : RemoteResult<Nothing>
+    data object InvalidResponse : RemoteResult<Nothing>
     data object ContractUnavailable : RemoteResult<Nothing>
 }
