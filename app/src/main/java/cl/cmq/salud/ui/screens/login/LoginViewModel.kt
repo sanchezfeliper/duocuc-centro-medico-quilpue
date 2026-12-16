@@ -45,6 +45,15 @@ class LoginViewModel(
         _uiState.update { it.copy(password = value, errorMessage = null) }
     }
 
+    fun onLocalNetworkPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                isAuthenticating = false,
+                errorMessage = "Permite el acceso a la red local para conectarte al backend de desarrollo."
+            )
+        }
+    }
+
     fun login() {
         val state = _uiState.value
         if (state.rut.isBlank() || state.password.isBlank()) {

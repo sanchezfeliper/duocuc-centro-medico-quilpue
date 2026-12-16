@@ -1,5 +1,12 @@
 package cl.cmq.salud.ui.screens.login
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import cl.cmq.salud.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -68,6 +75,14 @@ fun LoginScreen(
 ) {
     val state by vm.uiState.collectAsState()
     val passwordVisible = rememberSaveable { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val requierePermisoRedLocal = BuildConfig.DEBUG &&
+        BuildConfig.CMQ_API_BASE_URL.startsWith("http://10.0.2.2:8080/")
+    val solicitarPermisoRedLocal = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) vm.login() else vm.onLocalNetworkPermissionDenied()
+    }
 
     // Reacciona al cambio de estado de autenticación del ViewModel.
     LaunchedEffect(state.isAuthenticated) {
@@ -184,7 +199,18 @@ fun LoginScreen(
                     PrimaryButton(
                         text = "Ingresar al sistema",
                         modifier = Modifier.fillMaxWidth().height(54.dp),
-                        onClick = { vm.login() },
+                        onClick = {
+                            val necesitaPermiso = requierePermisoRedLocal && Build.VERSION.SDK_INT >= 37 &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.ACCESS_LOCAL_NETWORK
+                                ) != PackageManager.PERMISSION_GRANTED
+                            if (necesitaPermiso) {
+                                solicitarPermisoRedLocal.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                            } else {
+                                vm.login()
+                            }
+                        },
                         enabled = !state.isAuthenticating,
                         isLoading = state.isAuthenticating
                     )
