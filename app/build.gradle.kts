@@ -9,22 +9,31 @@ plugins {
     alias(libs.plugins.androidx.room)
 }
 
-val cmqApiBaseUrl = providers.gradleProperty("cmqApiBaseUrl").orElse("").get()
+// Dirección local del backend Docker vista desde el emulador Android.
+// Android Studio puede ejecutar debug sin pasar propiedades por consola.
+val cmqApiBaseUrl = providers.gradleProperty("cmqApiBaseUrl")
+    .orElse("http://10.0.2.2:8080/")
+    .get()
 val escapedCmqApiBaseUrl = cmqApiBaseUrl
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 val parsedCmqApiBaseUrl = runCatching { URI(cmqApiBaseUrl) }.getOrNull()
+val isLocalEmulatorHttpUrl = parsedCmqApiBaseUrl?.let {
+    it.scheme.equals("http", ignoreCase = true) &&
+        it.host == "10.0.2.2" && it.port == 8080 && it.rawPath == "/" &&
+        it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null
+} == true
 require(
     cmqApiBaseUrl.isBlank() ||
         (parsedCmqApiBaseUrl != null &&
-            parsedCmqApiBaseUrl.scheme.equals("https", ignoreCase = true) &&
             !parsedCmqApiBaseUrl.host.isNullOrBlank() &&
             parsedCmqApiBaseUrl.rawUserInfo == null &&
             parsedCmqApiBaseUrl.rawQuery == null &&
             parsedCmqApiBaseUrl.rawFragment == null &&
-            parsedCmqApiBaseUrl.rawPath.orEmpty().endsWith("/"))
+            parsedCmqApiBaseUrl.rawPath.orEmpty().endsWith("/") &&
+            (parsedCmqApiBaseUrl.scheme.equals("https", ignoreCase = true) || isLocalEmulatorHttpUrl))
 ) {
-    "cmqApiBaseUrl must be blank or an HTTPS base URL ending in / without credentials or query parameters."
+    "cmqApiBaseUrl must be blank, HTTPS, or the Android Emulator URL http://10.0.2.2:8080/."
 }
 
 room {
@@ -53,9 +62,11 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "CMQ_API_BASE_URL", "\"$escapedCmqApiBaseUrl\"")
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
         }
         release {
             buildConfigField("String", "CMQ_API_BASE_URL", "\"\"")
+            manifestPlaceholders["usesCleartextTraffic"] = "false"
             optimization {
                 enable = false
             }

@@ -4,6 +4,7 @@ package cl.cmq.salud.ui.screens.validacion
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cmq.salud.data.DocumentRepository
+import cl.cmq.salud.data.remote.RemoteResult
 import cl.cmq.salud.di.AppContainer
 import cl.cmq.salud.domain.model.EstadoDocumento
 import cl.cmq.salud.domain.permissions.PermisosPorPerfil
@@ -81,7 +82,7 @@ class ValidacionViewModel(
 
     /**
      * Registra la decision (RF-16/RF-17). El comentario es obligatorio para
-     * rechazar o solicitar correccion; en la aprobacion es opcional.
+     * toda decisión, para mantener el contrato alineado con la API.
      */
     fun decidir(nuevoEstado: EstadoDocumento) {
         // Defensa en profundidad (RF-07/RF-15): una decision solo se registra
@@ -97,12 +98,15 @@ class ValidacionViewModel(
         val state = _uiState.value
         val doc = state.seleccionado ?: return
 
-        if (nuevoEstado != EstadoDocumento.APROBADO && state.comentario.trim().length < LARGO_MIN_COMENTARIO) {
-            val accion = if (nuevoEstado == EstadoDocumento.RECHAZADO) "rechazar" else "solicitar corrección"
+        if (state.comentario.trim().length < LARGO_MIN_COMENTARIO) {
+            val accion = when (nuevoEstado) {
+                EstadoDocumento.APROBADO -> "aprobar"
+                EstadoDocumento.RECHAZADO -> "rechazar"
+                else -> "solicitar corrección"
+            }
             _uiState.update {
                 it.copy(
-                    comentarioError = "El comentario es obligatorio para $accion: indique el motivo " +
-                        "(mínimo $LARGO_MIN_COMENTARIO caracteres) para que el funcionario sepa cómo corregir."
+                    comentarioError = "Agrega un comentario para $accion (mínimo $LARGO_MIN_COMENTARIO caracteres)."
                 )
             }
             return
@@ -110,6 +114,47 @@ class ValidacionViewModel(
 
         _uiState.update { it.copy(isProcesando = true, comentarioError = null) }
         viewModelScope.launch {
+            val centroValido = if (sesion?.perfil == cl.cmq.salud.domain.model.Perfil.JEF) {
+                val funcionario = repo.buscarFuncionario(doc.rutFuncionario)
+                funcionario?.centroSalud == sesion.centroAsignado &&
+                    !PermisosPorPerfil.esDocumentoSensible("${doc.categoriaDocumento.orEmpty()} ${doc.nombreArchivo}")
+            } else sesion?.perfil == cl.cmq.salud.domain.model.Perfil.RRHH
+            if (!centroValido || doc.estado !in setOf(EstadoDocumento.PENDIENTE, EstadoDocumento.PENDIENTE_CORRECCION)) {
+                _uiState.update { it.copy(isProcesando = false, comentarioError = "El perfil no puede revisar este documento o ya no está pendiente.") }
+                return@launch
+            }
+
+            val remote = AppContainer.documentoApiRemoteOrNull
+            val remoteId = doc.idRemoto
+            if (remote != null && remoteId != null) {
+                val token = AppContainer.apiAccessToken()
+                if (token.isNullOrBlank()) {
+                    _uiState.update { it.copy(isProcesando = false, comentarioError = "Inicia sesión en el backend para registrar la revisión.") }
+                    return@launch
+                }
+                when (val respuesta = remote.revisar(token, remoteId, nuevoEstado.name, state.comentario.trim())) {
+                    is RemoteResult.Success -> Unit
+                    is RemoteResult.HttpFailure -> {
+                        _uiState.update {
+                            it.copy(isProcesando = false, comentarioError = when (respuesta.statusCode) {
+                                401 -> "La sesión del backend venció. Vuelve a iniciar sesión."
+                                403 -> "El backend denegó la revisión para este perfil o centro."
+                                409 -> "El backend ya revisó este documento. Actualiza la bandeja."
+                                else -> "El backend rechazó la revisión (HTTP ${respuesta.statusCode})."
+                            })
+                        }
+                        return@launch
+                    }
+                    RemoteResult.TransportFailure -> {
+                        _uiState.update { it.copy(isProcesando = false, comentarioError = "No se pudo conectar al backend; no se guardó la revisión local.") }
+                        return@launch
+                    }
+                    RemoteResult.InvalidResponse, RemoteResult.ContractUnavailable -> {
+                        _uiState.update { it.copy(isProcesando = false, comentarioError = "El backend devolvió una respuesta de revisión inválida.") }
+                        return@launch
+                    }
+                }
+            }
             val actualizado = repo.registrarDecision(
                 doc.idDocumento,
                 nuevoEstado,
@@ -125,7 +170,8 @@ class ValidacionViewModel(
                     comentario = "",
                     successEventId = it.successEventId + 1,
                     ultimoMensajeExito = if (actualizado != null) {
-                        "Documento #${doc.idDocumento} ${mensaje(nuevoEstado)}"
+                        "Documento #${doc.idDocumento} ${mensaje(nuevoEstado)}" +
+                            if (remote != null && remoteId == null) " (guardado solo en Room; no está vinculado al backend)" else ""
                     } else {
                         "No se pudo registrar la decisión del documento #${doc.idDocumento}"
                     }

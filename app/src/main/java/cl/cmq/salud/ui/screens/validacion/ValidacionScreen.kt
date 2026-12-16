@@ -255,7 +255,7 @@ private fun PanelDecision(
             )
             Spacer(Modifier.height(16.dp))
 
-            // Comentario de revisión (obligatorio para rechazar o pedir corrección)
+            // La API exige comentario para todas las decisiones de revisión.
             OutlinedTextField(
                 value = comentario,
                 onValueChange = onComentarioChange,
@@ -268,7 +268,7 @@ private fun PanelDecision(
                         Text(comentarioError, color = Red, fontSize = 12.sp)
                     } else {
                         Text(
-                            "Requerido para rechazar o pedir correcciones.",
+                            "Requerido para todas las decisiones (mínimo 5 caracteres).",
                             color = Grey,
                             fontSize = 12.sp
                         )

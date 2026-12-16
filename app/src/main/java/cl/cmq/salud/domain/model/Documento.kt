@@ -31,7 +31,9 @@ data class Documento(
     val versionAnteriorId: Int? = null,
     val numeroVersion: Int = 1,
     val esVersionVigente: Boolean = true,
-    val archivado: Boolean = false
+    val archivado: Boolean = false,
+    /** ID persistente del documento en la API; distinto del folio local Room. */
+    val idRemoto: Long? = null
 )
 
 /**

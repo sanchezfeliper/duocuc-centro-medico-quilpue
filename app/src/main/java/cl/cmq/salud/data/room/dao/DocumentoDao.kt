@@ -48,7 +48,10 @@ interface DocumentoDao {
     @Query("SELECT * FROM documento WHERE idDocumento = :idDocumento")
     suspend fun getDocumentoById(idDocumento: Long): DocumentoEntity?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM documento WHERE rutFuncionario = :rut AND (categoriaDocumento = :categoria OR categoriaDocumento IS NULL) AND hash = :hash)")
+    @Query("SELECT * FROM documento WHERE idRemoto = :idRemoto LIMIT 1")
+    suspend fun getDocumentoByRemoteId(idRemoto: Long): DocumentoEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM documento WHERE rutFuncionario = :rut AND archivado = 0 AND (categoriaDocumento = :categoria OR categoriaDocumento IS NULL) AND hash = :hash)")
     suspend fun existeDuplicado(rut: String, categoria: String, hash: String): Boolean
 
     @Query("SELECT COUNT(*) FROM documento")

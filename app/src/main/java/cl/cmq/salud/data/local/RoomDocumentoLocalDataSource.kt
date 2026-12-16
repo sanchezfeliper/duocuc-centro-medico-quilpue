@@ -166,7 +166,8 @@ private fun DocumentoEntity.toDomain(): Documento = Documento(
     versionAnteriorId = versionAnteriorId?.toInt(),
     numeroVersion = numeroVersion,
     esVersionVigente = esVersionVigente,
-    archivado = archivado
+    archivado = archivado,
+    idRemoto = idRemoto
 )
 
 /* ------------------------------------------------------------------ */
@@ -213,7 +214,8 @@ private fun Documento.toEntity(fechaModificacion: Long = fechaAIso(fechaCarga)):
         versionAnteriorId = versionAnteriorId?.toLong(),
         numeroVersion = numeroVersion,
         esVersionVigente = esVersionVigente,
-        archivado = archivado
+        archivado = archivado,
+        idRemoto = idRemoto
     )
 
 /** Fecha ISO (`yyyy-MM-dd`) -> epoch (segundos). 0 si el texto no es una fecha. */

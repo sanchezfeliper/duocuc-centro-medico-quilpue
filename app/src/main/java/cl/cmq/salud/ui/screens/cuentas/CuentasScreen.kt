@@ -83,6 +83,7 @@ fun CuentasScreen(onVolver: () -> Unit, vm: CuentasViewModel = viewModel()) {
                 }
                 state.error?.let { Text(it, color = Red) }
                 state.mensaje?.let { Text(it, color = Spruce) }
+                if (state.sincronizando) Text("Sincronizando cuentas con el backend…", color = Grey)
                 if (state.cuentaEditadaRut == null) {
                     PrimaryButton(text = "Crear y habilitar cuenta", onClick = vm::crear, modifier = Modifier.fillMaxWidth())
                 } else {

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cl.cmq.salud.di.AppContainer
 import cl.cmq.salud.data.remote.AuthLoginResult
 import cl.cmq.salud.data.remote.RetrofitAuthRemoteDataSource
+import cl.cmq.salud.data.remote.LocalAccountSyncDto
 import cl.cmq.salud.domain.session.SesionActual
 import cl.cmq.salud.domain.validation.CatalogoCuentasDemo
 import cl.cmq.salud.domain.validation.ValidadorRut
@@ -69,6 +70,9 @@ class LoginViewModel(
                             return@launch
                         }
                         guardarToken(result.session.accessToken)
+                        if (perfil == cl.cmq.salud.domain.model.Perfil.SYS) {
+                            sincronizarCuentasAlIniciar(result.session.accessToken)
+                        }
                         val sesion = SesionActual(
                             rut = result.session.rut,
                             nombreCompleto = result.session.fullName,
@@ -138,5 +142,26 @@ class LoginViewModel(
                 it.copy(isAuthenticating = false, isAuthenticated = true)
             }
         }
+    }
+
+    private suspend fun sincronizarCuentasAlIniciar(accessToken: String) {
+        val remote = AppContainer.accountSyncRemoteOrNull ?: return
+        // AppContainer inicia esta semilla en segundo plano. Esperar aquí evita
+        // enviar un lote vacío o incompleto durante el primer login SYS.
+        AppContainer.cuentaRepository.sembrarCuentasDemo()
+        val cuentas = AppContainer.cuentaRepository.listar().map { cuenta ->
+            LocalAccountSyncDto(
+                rut = cuenta.rut,
+                fullName = cuenta.nombreCompleto,
+                email = cuenta.correo,
+                profile = cuenta.perfil,
+                assignedCenter = cuenta.centroAsignado,
+                contractType = cuenta.tipoContrato,
+                passwordHash = cuenta.passwordHash,
+                passwordSalt = cuenta.passwordSalt,
+                active = cuenta.activa
+            )
+        }
+        remote.synchronize(accessToken, cuentas)
     }
 }

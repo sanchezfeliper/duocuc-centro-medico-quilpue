@@ -42,7 +42,7 @@ import cl.cmq.salud.data.room.dao.SolicitudCambioDao
  */
 @Database(
     entities = [FuncionarioEntity::class, DocumentoEntity::class, AuditoriaEntity::class, NotificacionEntity::class, CuentaEntity::class, IntentosAccesoEntity::class, TipoDocumentoEntity::class, AccesoExcepcionalEntity::class, IncidenteEntity::class, SolicitudCambioEntity::class],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class CmqSaludDatabase : RoomDatabase() {
@@ -138,6 +138,12 @@ abstract class CmqSaludDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_solicitud_cambio_rutFuncionario` ON `solicitud_cambio` (`rutFuncionario`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_solicitud_cambio_estado` ON `solicitud_cambio` (`estado`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_solicitud_cambio_fechaSolicitud` ON `solicitud_cambio` (`fechaSolicitud`)")
+            }
+        }
+
+        private val MIGRACION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `documento` ADD COLUMN `idRemoto` INTEGER")
             }
         }
 
@@ -261,7 +267,7 @@ abstract class CmqSaludDatabase : RoomDatabase() {
                     CmqSaludDatabase::class.java,
                     NOMBRE_BD
                 )
-                    .addMigrations(MIGRACION_1_3, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5, MIGRACION_5_6, MIGRACION_6_7, MIGRACION_7_8, MIGRACION_8_9, MIGRACION_9_10)
+                    .addMigrations(MIGRACION_1_3, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5, MIGRACION_5_6, MIGRACION_6_7, MIGRACION_7_8, MIGRACION_8_9, MIGRACION_9_10, MIGRACION_10_11)
                     .addCallback(object : RoomDatabase.Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             sembrar(db)
