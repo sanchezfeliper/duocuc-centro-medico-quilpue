@@ -4,6 +4,7 @@ package cl.cmq.salud.ui.screens.consulta
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cmq.salud.data.DocumentRepository
+import cl.cmq.salud.data.DocumentoDemoRepository
 import cl.cmq.salud.di.AppContainer
 import cl.cmq.salud.domain.model.EstadoDocumento
 import cl.cmq.salud.domain.permissions.PermisosPorPerfil
@@ -17,7 +18,9 @@ class ConsultaViewModel(
     // Separacion de perfiles: el funcionario solo consulta su propio
     // expediente (RF-12), asi que su RUT se fija desde la sesion y el campo
     // deja de ser editable. Administracion puede buscar cualquier RUT (RF-13).
-    private val sesion: SesionActual? = AppContainer.sesionActual.value
+    private val sesion: SesionActual? = AppContainer.sesionActual.value,
+    private val repoDemo: DocumentoDemoRepository? = AppContainer.documentoDemoRepositoryOrNull,
+    private val accessToken: () -> String? = AppContainer::apiAccessToken
 ) : ViewModel() {
 
     private val rutFijo: Boolean = sesion
@@ -73,6 +76,7 @@ class ConsultaViewModel(
             return
         }
         _uiState.update { it.copy(isBuscando = true, errorMessage = null) }
+        consultarApiDemo()
         viewModelScope.launch {
             val funcionario = repo.buscarFuncionario(rutBuscado)
             // Semana 9.2: cuántos documentos hay hoy en el dispositivo (SQLite)
@@ -149,6 +153,46 @@ class ConsultaViewModel(
                     )
                 }
                 aplicarFiltro()
+            }
+        }
+    }
+
+    /** Buscar mantiene la consulta local y, si hay host configurado, consulta también la API demo. */
+    private fun consultarApiDemo() {
+        val api = repoDemo ?: return
+        if (!api.configurado) return
+        _uiState.update {
+            it.copy(apiDemoConsultando = true, apiDemoConsultada = false, documentosApiDemo = emptyList(), errorApiDemo = null)
+        }
+        viewModelScope.launch {
+            val token = accessToken()
+            val resultado = if (token == null) cl.cmq.salud.data.remote.RemoteResult.ContractUnavailable
+                else api.listarDocumentos(token)
+            _uiState.update { state ->
+                when (resultado) {
+                    is cl.cmq.salud.data.remote.RemoteResult.Success -> state.copy(
+                        apiDemoConsultando = false,
+                        apiDemoConsultada = true,
+                        documentosApiDemo = resultado.value,
+                        errorApiDemo = null
+                    )
+                    is cl.cmq.salud.data.remote.RemoteResult.HttpFailure -> state.copy(
+                        apiDemoConsultando = false,
+                        errorApiDemo = "La API respondió HTTP ${resultado.statusCode}."
+                    )
+                    cl.cmq.salud.data.remote.RemoteResult.TransportFailure -> state.copy(
+                        apiDemoConsultando = false,
+                        errorApiDemo = "No se pudo conectar con la API. Revisa la URL y que el mock esté activo."
+                    )
+                    cl.cmq.salud.data.remote.RemoteResult.InvalidResponse -> state.copy(
+                        apiDemoConsultando = false,
+                        errorApiDemo = "La respuesta de la API no coincide con el formato esperado."
+                    )
+                    cl.cmq.salud.data.remote.RemoteResult.ContractUnavailable -> state.copy(
+                        apiDemoConsultando = false,
+                        errorApiDemo = "API demo sin URL configurada en cmqApiBaseUrl."
+                    )
+                }
             }
         }
     }
