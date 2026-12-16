@@ -17,16 +17,7 @@ object RetrofitClient {
      * must follow the approved backend contract when it becomes available.
      */
     fun create(baseUrl: String): Retrofit {
-        val uri = runCatching { URI(baseUrl) }.getOrNull()
-        require(
-            uri != null &&
-                uri.scheme.equals("https", ignoreCase = true) &&
-                !uri.host.isNullOrBlank() &&
-                uri.rawUserInfo == null &&
-                uri.rawQuery == null &&
-                uri.rawFragment == null &&
-                uri.rawPath.orEmpty().endsWith("/")
-        ) {
+        require(esBaseUrlValida(baseUrl)) {
             "CMQ API base URL must be an HTTPS URL ending in /, without credentials or query parameters."
         }
 
@@ -34,6 +25,17 @@ object RetrofitClient {
             .baseUrl(baseUrl)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
+    }
+
+    fun esBaseUrlValida(baseUrl: String): Boolean {
+        val uri = runCatching { URI(baseUrl) }.getOrNull()
+        return uri != null &&
+            uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() &&
+            uri.rawUserInfo == null &&
+            uri.rawQuery == null &&
+            uri.rawFragment == null &&
+            uri.rawPath.orEmpty().endsWith("/")
     }
 
     /** Creates a typed Retrofit service only when a host has been configured. */
