@@ -3,12 +3,15 @@ package cl.cmq.salud.di
 
 import android.content.Context
 import cl.cmq.salud.data.DocumentRepository
+import cl.cmq.salud.data.DocumentoDemoRepository
 import cl.cmq.salud.data.CuentaRepository
 import cl.cmq.salud.data.TipoDocumentoRepository
 import cl.cmq.salud.data.SeguridadRepository
 import cl.cmq.salud.data.SolicitudCambioRepository
 import cl.cmq.salud.data.local.AlmacenFotosLocales
 import cl.cmq.salud.data.local.RoomDocumentoLocalDataSource
+import cl.cmq.salud.data.remote.RetrofitDocumentoDemoRemoteDataSource
+import cl.cmq.salud.data.remote.RetrofitAuthRemoteDataSource
 import cl.cmq.salud.data.room.dao.RegistroDao
 import cl.cmq.salud.data.room.database.CmqSaludDatabase
 import cl.cmq.salud.domain.session.SesionActual
@@ -35,6 +38,9 @@ import kotlinx.coroutines.launch
 object AppContainer {
 
     private var repositorio: DocumentRepository? = null
+    private var documentoDemoRepositoryInterno: DocumentoDemoRepository? = null
+    private var authRemoteInterno: RetrofitAuthRemoteDataSource? = null
+    private var tokenApiInterno: String? = null
     private var almacenFotosInterno: AlmacenFotosLocales? = null
     private var registroDaoInterno: RegistroDao? = null
     private var cuentaRepositoryInterno: CuentaRepository? = null
@@ -54,6 +60,16 @@ object AppContainer {
     val documentRepository: DocumentRepository
         get() = repositorio
             ?: error("AppContainer no inicializado: llame a inicializar(context) en Application.onCreate")
+
+    val documentoDemoRepositoryOrNull: DocumentoDemoRepository?
+        get() = documentoDemoRepositoryInterno
+
+    val authRemoteOrNull: RetrofitAuthRemoteDataSource?
+        get() = authRemoteInterno
+
+    fun apiAccessToken(): String? = tokenApiInterno
+
+    fun setApiAccessToken(token: String?) { tokenApiInterno = token }
 
     /** Almacen de las fotografias capturadas con la camara (Semana 9.3, RF-09). */
     val almacenFotos: AlmacenFotosLocales
@@ -88,6 +104,7 @@ object AppContainer {
     /** Cierra sesion y borra la identidad en memoria (RF-02). */
     fun cerrarSesion() {
         _sesionActual.value = null
+        tokenApiInterno = null
     }
 
     /** Idempotente: se llama una vez desde CmqSaludApp. */
@@ -99,6 +116,10 @@ object AppContainer {
             cuentaRepositoryInterno = CuentaRepository(database.cuentaDao)
             tipoDocumentoRepositoryInterno = TipoDocumentoRepository(database.tipoDocumentoDao)
             repositorio = DocumentRepository(RoomDocumentoLocalDataSource(database.documentoDao, database.registroDao), database.registroDao)
+            documentoDemoRepositoryInterno = DocumentoDemoRepository(
+                RetrofitDocumentoDemoRemoteDataSource.configuredOrNull()
+            )
+            authRemoteInterno = RetrofitAuthRemoteDataSource.configuredOrNull()
             seguridadRepositoryInterno = SeguridadRepository(database.seguridadDao, database.cuentaDao, repositorio!!)
             solicitudCambioRepositoryInterno = SolicitudCambioRepository(database.solicitudCambioDao, repositorio!!, cuentaRepositoryInterno!!)
             scope.launch { cuentaRepositoryInterno?.sembrarCuentasDemo() }
