@@ -3,6 +3,8 @@ package cl.cmq.salud.ui.screens.login
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cmq.salud.di.AppContainer
+import cl.cmq.salud.data.remote.AuthLoginResult
+import cl.cmq.salud.data.remote.RetrofitAuthRemoteDataSource
 import cl.cmq.salud.domain.session.SesionActual
 import cl.cmq.salud.domain.validation.CatalogoCuentasDemo
 import cl.cmq.salud.domain.validation.ValidadorRut
@@ -26,7 +28,9 @@ import kotlinx.coroutines.launch
  */
 class LoginViewModel(
     private val catalogo: CatalogoCuentasDemo = CatalogoCuentasDemo,
-    private val abrirSesion: (SesionActual) -> Unit = AppContainer::iniciarSesion
+    private val abrirSesion: (SesionActual) -> Unit = AppContainer::iniciarSesion,
+    private val remoteAuth: RetrofitAuthRemoteDataSource? = AppContainer.authRemoteOrNull,
+    private val guardarToken: (String?) -> Unit = AppContainer::setApiAccessToken
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -55,6 +59,38 @@ class LoginViewModel(
         }
         _uiState.update { it.copy(isAuthenticating = true, errorMessage = null) }
         viewModelScope.launch {
+            if (remoteAuth != null) {
+                when (val result = remoteAuth.login(state.rut, state.password)) {
+                    is AuthLoginResult.Success -> {
+                        val perfil = runCatching { cl.cmq.salud.domain.model.Perfil.valueOf(result.session.profile) }.getOrNull()
+                        if (perfil == null) {
+                            guardarToken(null)
+                            _uiState.update { it.copy(isAuthenticating = false, errorMessage = "El servidor devolvió un perfil desconocido.") }
+                            return@launch
+                        }
+                        guardarToken(result.session.accessToken)
+                        val sesion = SesionActual(
+                            rut = result.session.rut,
+                            nombreCompleto = result.session.fullName,
+                            perfil = perfil,
+                            correoInstitucional = result.session.email,
+                            centroAsignado = result.session.assignedCenter
+                        )
+                        abrirSesion(sesion)
+                        _uiState.update { it.copy(isAuthenticating = false, isAuthenticated = true) }
+                    }
+                    AuthLoginResult.Rejected -> _uiState.update {
+                        it.copy(isAuthenticating = false, errorMessage = "Credenciales incorrectas. Verifica tu RUT y contraseña.")
+                    }
+                    AuthLoginResult.TransportFailure -> _uiState.update {
+                        it.copy(isAuthenticating = false, errorMessage = "No se pudo conectar con el servidor de autenticación.")
+                    }
+                    AuthLoginResult.InvalidResponse -> _uiState.update {
+                        it.copy(isAuthenticating = false, errorMessage = "El servidor devolvió una respuesta de inicio de sesión inválida.")
+                    }
+                }
+                return@launch
+            }
             if (AppContainer.cuentaRepository.accesoBloqueado()) {
                 _uiState.update {
                     it.copy(isAuthenticating = false, errorMessage = "Acceso bloqueado temporalmente por seguridad. Inténtalo en unos minutos.")
