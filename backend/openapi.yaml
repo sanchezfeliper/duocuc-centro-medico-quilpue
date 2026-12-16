@@ -1,0 +1,139 @@
+openapi: 3.1.0
+info:
+  title: CMQ Salud API
+  version: 1.0.0
+  description: API de pruebas para cuentas y documentos. Room sigue siendo el almacén local del cliente Android.
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: api-pruebas.example.invalid
+security:
+  - bearerAuth: []
+paths:
+  /actuator/health:
+    get:
+      security: []
+      summary: Health check
+      responses:
+        "200": { description: Servicio disponible }
+  /v1/auth/login:
+    post:
+      security: []
+      summary: Iniciar sesión
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rut, password]
+              properties:
+                rut: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: JWT y perfil autenticado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, expiresIn, rut, fullName, profile]
+                properties:
+                  accessToken: { type: string }
+                  expiresIn: { type: integer }
+                  rut: { type: string }
+                  fullName: { type: string }
+                  email: { type: string }
+                  profile: { type: string, enum: [FUN, ADM, JEF, RRHH, SYS, TIC, SUP] }
+                  assignedCenter: { type: [string, "null"] }
+        "401": { description: Credenciales inválidas }
+  /v1/accounts:
+    get:
+      summary: Listar cuentas (SYS)
+      responses:
+        "200": { description: Cuentas }
+        "403": { description: Perfil sin permiso }
+    post:
+      summary: Crear cuenta (SYS)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rut, password, fullName, profile]
+              properties:
+                rut: { type: string }
+                password: { type: string, format: password, minLength: 12 }
+                fullName: { type: string }
+                email: { type: string, format: email }
+                profile: { type: string, enum: [FUN, ADM, JEF, RRHH, SYS, TIC, SUP] }
+                assignedCenter: { type: string }
+      responses:
+        "200": { description: Cuenta creada }
+        "403": { description: Perfil sin permiso }
+  /v1/documents:
+    get:
+      summary: Listar documentos permitidos para la sesión
+      description: FUN ve los propios; ADM/JEF ven su centro; RRHH ve todos. SYS/TIC/SUP no ven expedientes en esta API.
+      responses:
+        "200": { description: Documentos autorizados }
+        "403": { description: Perfil sin permiso }
+    post:
+      summary: Cargar documento
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                ownerRut: { type: string }
+                category: { type: string }
+                description: { type: string }
+                file: { type: string, format: binary }
+      responses:
+        "200": { description: Documento creado como PENDIENTE }
+        "403": { description: Perfil o ámbito sin permiso }
+        "415": { description: Formato no admitido }
+  /v1/documents/{id}/file:
+    get:
+      summary: Descargar archivo si el usuario puede ver el documento
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        "200": { description: Archivo }
+        "403": { description: Perfil o ámbito sin permiso }
+  /v1/documents/{id}/review:
+    patch:
+      summary: Revisar documento (JEF/RRHH; JEF solo su centro)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, comment]
+              properties:
+                status: { type: string, enum: [APROBADO, RECHAZADO, PENDIENTE_CORRECCION] }
+                comment: { type: string }
+      responses:
+        "200": { description: Documento revisado }
+        "403": { description: Perfil o centro sin permiso }
+        "409": { description: Estado ya revisado }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
