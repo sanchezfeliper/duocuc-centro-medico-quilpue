@@ -54,6 +54,16 @@ Los únicos formatos reconocidos son `PDF`, `JPG` y `PNG`; `status` debe corresp
 
 La URL debe ser HTTPS y no contener credenciales, query strings ni tokens. El mock público solo debe contener cuentas y documentos ficticios.
 
+### Usar el backend local desde el emulador Android
+
+Con Docker Compose ejecutándose en el PC, el emulador Android accede al `localhost` del PC mediante `10.0.2.2`. Para evitar un túnel en pruebas locales, instala el build `debug` con:
+
+```powershell
+.\gradlew.bat :app:installDebug "-PcmqApiBaseUrl=http://10.0.2.2:8080/"
+```
+
+El cliente acepta HTTP solo para ese host y puerto en `debug`; `release` sigue requiriendo HTTPS. En un teléfono físico, `localhost` apunta al teléfono, no al PC.
+
 ## Persistencia actual y sincronización pendiente
 
 Room conserva los datos locales. Los datos que ya estaban en cada teléfono no se copian automáticamente a PostgreSQL y sus adjuntos siguen en el almacenamiento privado del dispositivo. Para migrarlos hace falta una sincronización autenticada que suba cada archivo y confirme el registro en servidor; esa carga masiva todavía no está implementada.
