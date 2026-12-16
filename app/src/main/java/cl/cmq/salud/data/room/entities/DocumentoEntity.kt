@@ -69,5 +69,6 @@ data class DocumentoEntity(
     val versionAnteriorId: Long? = null,
     @ColumnInfo(defaultValue = "1") val numeroVersion: Int = 1,
     @ColumnInfo(defaultValue = "1") val esVersionVigente: Boolean = true,
-    @ColumnInfo(defaultValue = "0") val archivado: Boolean = false
+    @ColumnInfo(defaultValue = "0") val archivado: Boolean = false,
+    val idRemoto: Long? = null
 )

@@ -1,0 +1,3 @@
+ALTER TABLE account ADD COLUMN password_salt VARCHAR(64);
+ALTER TABLE account ADD COLUMN password_scheme VARCHAR(24) NOT NULL DEFAULT 'BCRYPT';
+ALTER TABLE account ADD COLUMN contract_type VARCHAR(32) NOT NULL DEFAULT 'Indefinido';

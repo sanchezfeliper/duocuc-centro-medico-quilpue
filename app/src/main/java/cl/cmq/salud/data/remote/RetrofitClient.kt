@@ -5,7 +5,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.net.URI
 
-/** Builds Retrofit only when a valid HTTPS base URL is supplied for this build. */
+/** Builds Retrofit for HTTPS, or emulator-only local HTTP in debug builds. */
 object RetrofitClient {
 
     /** Returns null by default, so no HTTP client is created without explicit configuration. */
@@ -18,7 +18,7 @@ object RetrofitClient {
      */
     fun create(baseUrl: String): Retrofit {
         require(esBaseUrlValida(baseUrl)) {
-            "CMQ API base URL must be an HTTPS URL ending in /, without credentials or query parameters."
+            "CMQ API base URL must use HTTPS, or http://10.0.2.2:8080/ in a debug build."
         }
 
         return Retrofit.Builder()
@@ -29,13 +29,21 @@ object RetrofitClient {
 
     fun esBaseUrlValida(baseUrl: String): Boolean {
         val uri = runCatching { URI(baseUrl) }.getOrNull()
-        return uri != null &&
-            uri.scheme.equals("https", ignoreCase = true) &&
+        val commonRules = uri != null &&
             !uri.host.isNullOrBlank() &&
             uri.rawUserInfo == null &&
             uri.rawQuery == null &&
             uri.rawFragment == null &&
             uri.rawPath.orEmpty().endsWith("/")
+        if (!commonRules || uri == null) return false
+
+        val https = uri.scheme.equals("https", ignoreCase = true)
+        val localAndroidEmulator = BuildConfig.DEBUG &&
+            uri.scheme.equals("http", ignoreCase = true) &&
+            uri.host == "10.0.2.2" &&
+            uri.port == 8080 &&
+            uri.rawPath == "/"
+        return https || localAndroidEmulator
     }
 
     /** Creates a typed Retrofit service only when a host has been configured. */

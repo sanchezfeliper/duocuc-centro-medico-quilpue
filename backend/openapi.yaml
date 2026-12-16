@@ -62,7 +62,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [rut, password, fullName, profile]
+              required: [rut, password, fullName, email, profile]
               properties:
                 rut: { type: string }
                 password: { type: string, format: password, minLength: 12 }
@@ -72,6 +72,38 @@ paths:
                 assignedCenter: { type: string }
       responses:
         "200": { description: Cuenta creada }
+        "403": { description: Perfil sin permiso }
+  /v1/accounts/sync:
+    put:
+      summary: Sincronizar cuentas y permisos locales de Room (SYS)
+      description: Actualiza perfil, centro asignado, contrato y estado. Crea cuentas nuevas usando el verificador PBKDF2 local; la primera autenticación válida lo migra a BCrypt. En cuentas existentes conserva la contraseña del servidor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accounts]
+              properties:
+                accounts:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [rut, fullName, email, profile, contractType, passwordHash, passwordSalt, active]
+                    properties:
+                      rut: { type: string }
+                      fullName: { type: string, maxLength: 160 }
+                      email: { type: string, format: email }
+                      profile: { type: string, enum: [FUN, ADM, JEF, RRHH, SYS, TIC, SUP] }
+                      assignedCenter: { type: [string, "null"] }
+                      contractType: { type: string, enum: [Plazo fijo, Indefinido] }
+                      passwordHash: { type: string, description: Base64 de PBKDF2-HMAC-SHA256 (120000 iteraciones, 256 bits) }
+                      passwordSalt: { type: string, description: Base64 de salt de 16 bytes }
+                      active: { type: boolean }
+      responses:
+        "200": { description: Resultado agregado; no devuelve verificadores de contraseña }
+        "400": { description: Datos inválidos o lote mayor a 500 cuentas }
         "403": { description: Perfil sin permiso }
   /v1/documents:
     get:
@@ -111,7 +143,7 @@ paths:
         "403": { description: Perfil o ámbito sin permiso }
   /v1/documents/{id}/review:
     patch:
-      summary: Revisar documento (JEF/RRHH; JEF solo su centro)
+      summary: Revisar documento pendiente o pendiente de corrección (JEF/RRHH; JEF solo su centro y no sensibles)
       parameters:
         - in: path
           name: id

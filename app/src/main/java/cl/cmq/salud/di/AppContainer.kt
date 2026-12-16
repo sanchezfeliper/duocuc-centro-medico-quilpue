@@ -12,6 +12,8 @@ import cl.cmq.salud.data.local.AlmacenFotosLocales
 import cl.cmq.salud.data.local.RoomDocumentoLocalDataSource
 import cl.cmq.salud.data.remote.RetrofitDocumentoDemoRemoteDataSource
 import cl.cmq.salud.data.remote.RetrofitAuthRemoteDataSource
+import cl.cmq.salud.data.remote.RetrofitAccountSyncRemoteDataSource
+import cl.cmq.salud.data.remote.RetrofitDocumentoApiRemoteDataSource
 import cl.cmq.salud.data.room.dao.RegistroDao
 import cl.cmq.salud.data.room.database.CmqSaludDatabase
 import cl.cmq.salud.domain.session.SesionActual
@@ -40,6 +42,8 @@ object AppContainer {
     private var repositorio: DocumentRepository? = null
     private var documentoDemoRepositoryInterno: DocumentoDemoRepository? = null
     private var authRemoteInterno: RetrofitAuthRemoteDataSource? = null
+    private var accountSyncRemoteInterno: RetrofitAccountSyncRemoteDataSource? = null
+    private var documentoApiRemoteInterno: RetrofitDocumentoApiRemoteDataSource? = null
     private var tokenApiInterno: String? = null
     private var almacenFotosInterno: AlmacenFotosLocales? = null
     private var registroDaoInterno: RegistroDao? = null
@@ -66,6 +70,12 @@ object AppContainer {
 
     val authRemoteOrNull: RetrofitAuthRemoteDataSource?
         get() = authRemoteInterno
+
+    val accountSyncRemoteOrNull: RetrofitAccountSyncRemoteDataSource?
+        get() = accountSyncRemoteInterno
+
+    val documentoApiRemoteOrNull: RetrofitDocumentoApiRemoteDataSource?
+        get() = documentoApiRemoteInterno
 
     fun apiAccessToken(): String? = tokenApiInterno
 
@@ -120,6 +130,8 @@ object AppContainer {
                 RetrofitDocumentoDemoRemoteDataSource.configuredOrNull()
             )
             authRemoteInterno = RetrofitAuthRemoteDataSource.configuredOrNull()
+            accountSyncRemoteInterno = RetrofitAccountSyncRemoteDataSource.configuredOrNull()
+            documentoApiRemoteInterno = RetrofitDocumentoApiRemoteDataSource.configuredOrNull()
             seguridadRepositoryInterno = SeguridadRepository(database.seguridadDao, database.cuentaDao, repositorio!!)
             solicitudCambioRepositoryInterno = SolicitudCambioRepository(database.solicitudCambioDao, repositorio!!, cuentaRepositoryInterno!!)
             scope.launch { cuentaRepositoryInterno?.sembrarCuentasDemo() }
@@ -129,4 +141,6 @@ object AppContainer {
             almacenFotosInterno = AlmacenFotosLocales(app)
         }
     }
+
+    fun leerAdjunto(referencia: String): ByteArray? = almacenFotosInterno?.leerAdjunto(referencia)
 }

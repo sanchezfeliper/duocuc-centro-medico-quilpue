@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cl.cmq.salud.data.DocumentRepository
 import cl.cmq.salud.di.AppContainer
+import cl.cmq.salud.data.remote.RemoteResult
 import cl.cmq.salud.domain.model.Perfil
 import cl.cmq.salud.domain.model.Documento
 import cl.cmq.salud.domain.permissions.PermisosPorPerfil
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Meta 6: ViewModel del destino P04 Detalle. Recibe el ID del documento
@@ -67,10 +70,51 @@ class DetalleViewModel(
                     )
                 }
             } else {
+                var documentoVisible = documento
+                if (documento.idRemoto != null && AppContainer.documentoApiRemoteOrNull != null) {
+                    val token = AppContainer.apiAccessToken()
+                    if (token.isNullOrBlank()) {
+                        _uiState.update { it.copy(isLoading = false, error = "Inicia sesión en el backend para descargar este archivo.") }
+                        return@launch
+                    }
+                    when (val resultado = AppContainer.documentoApiRemoteOrNull!!.descargar(token, documento.idRemoto)) {
+                        is RemoteResult.Success -> {
+                            val ruta = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    AppContainer.almacenFotos.guardarDescargaRemota(documento.idRemoto, documento.nombreArchivo, resultado.value)
+                                }
+                            }.getOrNull()
+                            if (ruta == null) {
+                                _uiState.update { it.copy(isLoading = false, error = "No se pudo guardar el archivo descargado.") }
+                                return@launch
+                            }
+                            documentoVisible = documento.copy(rutaLocal = ruta)
+                            repo.actualizarDocumento(documentoVisible, actorRut = sesion?.rut ?: "Sistema")
+                        }
+                        is RemoteResult.HttpFailure -> {
+                            _uiState.update {
+                                it.copy(isLoading = false, error = when (resultado.statusCode) {
+                                    401 -> "La sesión del backend venció. Vuelve a iniciar sesión."
+                                    403 -> "El backend denegó la descarga para este perfil o centro."
+                                    else -> "El backend rechazó la descarga (HTTP ${resultado.statusCode})."
+                                })
+                            }
+                            return@launch
+                        }
+                        RemoteResult.TransportFailure -> {
+                            _uiState.update { it.copy(isLoading = false, error = "No se pudo conectar al backend para descargar el archivo.") }
+                            return@launch
+                        }
+                        RemoteResult.InvalidResponse, RemoteResult.ContractUnavailable -> {
+                            _uiState.update { it.copy(isLoading = false, error = "La respuesta de descarga del backend no es válida.") }
+                            return@launch
+                        }
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        documento = documento,
+                        documento = documentoVisible,
                         puedeVer = true,
                         puedeEditar = (sesion?.perfil == Perfil.ADM || sesion?.perfil == Perfil.RRHH) &&
                             puedeEditar(documento),

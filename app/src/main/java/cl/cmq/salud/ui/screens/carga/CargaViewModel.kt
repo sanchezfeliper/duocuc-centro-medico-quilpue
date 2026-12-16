@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cl.cmq.salud.data.DocumentRepository
 import cl.cmq.salud.di.AppContainer
+import cl.cmq.salud.data.remote.RemoteResult
 import cl.cmq.salud.domain.model.Documento
 import cl.cmq.salud.domain.model.EstadoDocumento
 import cl.cmq.salud.domain.permissions.PermisosPorPerfil
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class CargaViewModel(
@@ -598,10 +601,55 @@ class CargaViewModel(
                 }
             }
 
+            var documentoFinal = guardado
+            val debeCrearEnApi = state.idDocumentoEnEdicion == null || modoCorreccion
+            val api = AppContainer.documentoApiRemoteOrNull
+            if (debeCrearEnApi && api != null && guardado != null) {
+                val token = AppContainer.apiAccessToken()
+                val referencia = state.fotoRuta ?: state.fileUri
+                val bytes = referencia?.let { ruta ->
+                    withContext(Dispatchers.IO) { AppContainer.leerAdjunto(ruta) }
+                }
+                val resultadoApi = when {
+                    token.isNullOrBlank() -> null
+                    bytes == null -> null
+                    else -> api.subir(
+                        token = token,
+                        ownerRut = documentoConHuella.rutFuncionario,
+                        category = documentoConHuella.categoriaDocumento ?: documentoConHuella.tipo,
+                        description = documentoConHuella.descripcion.orEmpty(),
+                        fileName = documentoConHuella.nombreArchivo,
+                        bytes = bytes
+                    )
+                }
+                val remoto = (resultadoApi as? RemoteResult.Success)?.value
+                if (remoto == null) {
+                    repo.eliminarDocumento(guardado.idDocumento, actorRut = sesion?.rut ?: "Sistema")
+                    val mensaje = when {
+                        token.isNullOrBlank() -> "No se envió el documento: inicia sesión con el backend para obtener autorización."
+                        bytes == null -> "No se pudo leer el archivo para enviarlo al backend. Vuelve a seleccionarlo."
+                        resultadoApi is RemoteResult.HttpFailure && resultadoApi.statusCode == 403 -> "El backend denegó la carga según tu perfil o centro asignado."
+                        resultadoApi is RemoteResult.HttpFailure -> "El backend rechazó la carga (HTTP ${resultadoApi.statusCode})."
+                        resultadoApi == RemoteResult.TransportFailure -> "No se pudo conectar al backend; el documento no quedó guardado en Room."
+                        else -> "El backend devolvió una respuesta inválida; el documento no quedó guardado en Room."
+                    }
+                    _uiState.update { it.copy(isSubmitting = false, generalError = mensaje) }
+                    return@launch
+                }
+                val vinculado = guardado.copy(idRemoto = remoto.id)
+                documentoFinal = repo.actualizarDocumento(vinculado, actorRut = sesion?.rut ?: "Sistema")
+                if (documentoFinal == null) {
+                    _uiState.update {
+                        it.copy(isSubmitting = false, generalError = "El backend recibió el documento, pero Room no pudo guardar el vínculo remoto ${remoto.id}.")
+                    }
+                    return@launch
+                }
+            }
+
             _uiState.update {
                 it.copy(
                     isSubmitting = false,
-                    documentoCreado = guardado,
+                    documentoCreado = documentoFinal,
                     showSuccessDialog = true,
                     // Meta 4: al registrar, se limpian los errores previos
                     rutError = null,

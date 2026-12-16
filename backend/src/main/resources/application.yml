@@ -1,0 +1,40 @@
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+spring:
+  profiles:
+    default: local
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/cmq}
+    username: ${SPRING_DATASOURCE_USERNAME:cmq}
+    password: ${SPRING_DATASOURCE_PASSWORD:cmq}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+cmq:
+  jwt:
+    secret-base64: ${CMQ_JWT_SECRET_BASE64:}
+    issuer: cmq-salud
+    lifetime-minutes: 30
+  storage:
+    bucket: ${CMQ_GCS_BUCKET:}
+    local-directory: ${CMQ_LOCAL_FILES_DIR:./data/files}
+  bootstrap:
+    rut: ${CMQ_BOOTSTRAP_SYS_RUT:}
+    password: ${CMQ_BOOTSTRAP_SYS_PASSWORD:}
